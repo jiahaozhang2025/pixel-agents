@@ -23,10 +23,16 @@
 
 <br/>
 
-> **This is a fork** of [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents), based on v1.5.0, with the
-> changes [Session Office](../../tree/main/session-office) builds on. Session Office shows a Claude desktop app's
-> sessions as this office. Branch `core` (this one) holds the Pixel Agents changes on their own; `main` adds Session
-> Office itself in `session-office/`.
+> **This is a fork** of [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents), based on v1.5.0, with
+> **[Session Office](session-office/)**: it shows the Claude Code sessions of a Claude desktop app as people in a
+> pixel-art office, one room of cubicles per group, with a manager and a reception. Hover over a person to read its
+> latest reply; ask questions without interrupting anyone. **Try it with example sessions:** build this repository,
+> then `cd session-office && npm run demo` (see [its README](session-office/README.md)).
+>
+> ![Session Office with example sessions](session-office/docs/office.png)
+>
+> Branch `main` (this one) is Pixel Agents with Session Office in `session-office/`; branch `core` holds the Pixel
+> Agents changes on their own:
 >
 > - **Session cards**: hover over a character for its card with the session's latest reply (Markdown, in a plain
 >   screen font); click to keep it open. An **Ask** box and a bell on the reception counter send questions to

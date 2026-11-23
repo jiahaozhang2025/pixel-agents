@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session Office</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --line: #e2dfd8; --text: #23211d; --sub: #6d685f; --mute: #a29c91;
+    --accent: #c4622d; --accent-text: #ffffff; --input: #fbfaf8;
+    --working: #2f9e5a; --needs: #d08a1c; --review: #3f7fd0; --done: #8d887e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17161a; --panel: #211f25; --line: #34313a; --text: #ece8e1; --sub: #a8a297; --mute: #6e695f;
+      --accent: #e0814c; --accent-text: #1a1410; --input: #1b1a1f;
+      --working: #4cc47c; --needs: #e8a93a; --review: #6aa3ef; --done: #8d887e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  header {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 600; }
+  header .grow { flex: 1; }
+  select, input[type=text], input[type=number] {
+    font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px;
+  }
+  input[type=number] { width: 56px; }
+  button {
+    font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 11px; cursor: pointer;
+  }
+  button:hover { border-color: var(--sub); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  label.inline { display: inline-flex; gap: 5px; align-items: center; color: var(--sub); }
+  .office-state { display: inline-flex; gap: 6px; align-items: center; color: var(--sub); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--mute); flex: none; }
+  .dot.on { background: var(--working); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; padding: 14px 16px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } aside { position: static !important; } }
+  .note { color: var(--sub); margin: 0 0 10px; }
+  .group { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+  .group-head { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .swatch { width: 18px; height: 18px; border-radius: 5px; border: none; padding: 0; cursor: pointer; flex: none; }
+  .group-head input { font-weight: 600; flex: 1; min-width: 0; }
+  .group-meta { color: var(--mute); font-size: 12px; white-space: nowrap; }
+  .group-path { padding: 0 10px 0 36px; color: var(--mute); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .group.empty .group-head input { font-weight: 400; color: var(--sub); }
+  .row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 44px 112px; gap: 8px; align-items: center; padding: 6px 10px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row.child { padding-left: 30px; }
+  .row.off .name { color: var(--sub); }
+  .row .name { width: 100%; }
+  .row .sub { grid-column: 2 / -1; color: var(--sub); font-size: 12px; margin-top: -3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .ago { color: var(--mute); font-size: 12px; text-align: right; }
+  .row select { width: 100%; font-size: 12px; padding: 3px 4px; }
+  .pill { font-size: 11px; border-radius: 9px; padding: 1px 8px; white-space: nowrap; border: 1px solid currentColor; }
+  .pill.working { color: var(--working); } .pill.needs { color: var(--needs); } .pill.review { color: var(--review); } .pill.done { color: var(--done); }
+  .pill.none { visibility: hidden; }
+  .badge { font-size: 10.5px; color: var(--accent); margin-left: 4px; }
+  details.older > summary { cursor: pointer; color: var(--sub); margin: 6px 0 10px; }
+  aside { position: sticky; top: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  aside h2 { font-size: 13px; margin: 0 0 4px; }
+  aside canvas { width: 100%; display: block; border-radius: 6px; background: var(--bg); margin-top: 8px; }
+  .msg { margin-top: 10px; color: var(--sub); white-space: pre-wrap; }
+  .msg.err { color: #d0453b; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Session Office</h1>
+  <select id="source" title="Which Claude desktop app"></select>
+  <button id="suggest" title="Tick the sessions active in the last hours, untick the rest">Pick recent</button>
+  <label class="inline">active in last <input id="hours" type="number" min="1" max="720"> h</label>
+  <button id="none">Untick all</button>
+  <label class="inline"><input id="archived" type="checkbox"> show archived</label>
+  <span class="grow"></span>
+  <span class="office-state"><span id="odot" class="dot"></span><span id="otext">office stopped</span></span>
+  <button id="apply" class="primary">Apply</button>
+  <button id="open">Open office</button>
+  <button id="stop">Stop</button>
+  <button id="forget" title="Throw away the changes you made in the office's layout editor and lay the office out afresh">Forget my layout changes</button>
+</header>
+<main>
+  <section>
+    <p class="note">Tick the sessions to show. Each group is a room with its name on a sign on the wall; rename groups and sessions here
+      (the names are what the office shows). Sub-sessions are indented under the session that started them, with their level.
+      The office seats them the same way: the top session (★) at the head of the room facing the others, each level one row
+      further down, under the session that started it. One session can sit at the head's desk (the manager) and one behind
+      the reception counter: move it there with the menu on its row. Nothing here changes the sessions themselves.</p>
+    <div id="groups"></div>
+  </section>
+  <aside>
+    <h2>Office preview</h2>
+    <div id="summary" class="note" style="margin:0"></div>
+    <canvas id="map" width="800" height="500"></canvas>
+    <div id="msg" class="msg"></div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+};
+const OLD_DAYS = 7;
+/** The staff: one session each, at the head's desk and behind the reception counter (the server knows the same keys). */
+const STAFF = [
+  { key: '__head', label: 'Head office', menu: 'Head office (manager)', color: '#d8b46a', fixed: true,
+    note: 'The manager: keeps track of every session here and hands out work.' },
+  { key: '__reception', label: 'Reception', menu: 'Reception', color: '#7cc8a8', fixed: true,
+    note: 'You ask it things; it passes them to the session that should answer.' },
+];
+const isStaff = (key) => STAFF.some((x) => x.key === key);
+
+let state = null;            // last /api/state
+let model = null;            // { sourceId, groups: [{key,label,color,cwd}], members: Map id -> {checked,name,groupKey} }
+let showArchived = false;
+
+function ago(t) {
+  if (!t) return '';
+  const s = (Date.now() - t) / 1000;
+  return s < 90 ? 'now' : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
+}
+function pill(s) {
+  if (s.activeNow) return ['working', 'working'];
+  if (s.status === 'blocked' || s.needsAction) return ['needs', 'needs you'];
+  if (s.status === 'review_ready') return ['review', 'review'];
+  if (s.status === 'completed') return ['done', 'done'];
+  return ['none', '-'];
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---- the model: defaults from the sessions, overlaid with what was applied last time ----------------------------
+
+/** A short default name, so the labels above the characters stay readable: "(session tree)" and the like go, and
+ *  long titles are cut at a word. */
+function shortName(title) {
+  let t = title.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
+  const head = t.split(/\s[—–-]\s|:\s/)[0];       // "Claude relay coordinator — fresh start": the part before
+  if (head.length >= 6) t = head;
+  if (t.length > 24) t = t.slice(0, 25).replace(/\s+\S*$/, '') || t.slice(0, 24);
+  return t.replace(/[\s:;,.—-]+$/, '') || title.slice(0, 24);
+}
+
+function rootOf(s, byId) {
+  let cur = s, guard = 0;
+  while (cur.parentId && byId.has(cur.parentId) && guard++ < 20) cur = byId.get(cur.parentId);
+  return cur;
+}
+
+/** Until you move it, a session sits in the room of its session tree: the top-level session and all it started. */
+function defaultGroup(s, byId) {
+  const root = rootOf(s, byId);
+  return { key: `tree:${root.id}`, label: shortName(root.title), color: '', cwd: root.cwd };
+}
+
+function buildModel() {
+  const byId = new Map(state.sessions.map((s) => [s.id, s]));
+  const saved = state.selection && state.selection.sourceId === state.sourceId ? state.selection : null;
+  const groups = new Map();
+  const lastOf = new Map();
+  for (const s of state.sessions) {
+    const g = defaultGroup(s, byId);
+    lastOf.set(g.key, Math.max(lastOf.get(g.key) || 0, s.lastActivityAt));
+    if (!groups.has(g.key)) groups.set(g.key, g);
+  }
+  const order = [...groups.values()].sort((a, b) => lastOf.get(b.key) - lastOf.get(a.key));
+  if (saved) {
+    // applied groups first, in their order, with their names and colours; then the rest
+    const first = [];
+    for (const g of saved.groups) {
+      const known = groups.get(g.key);
+      first.push({ ...(known || { cwd: '' }), key: g.key, label: g.label, color: g.color });
+      groups.delete(g.key);
+    }
+    order.splice(0, order.length, ...first, ...order.filter((g) => groups.has(g.key)));
+  }
+  order.forEach((g, i) => { if (!g.color) g.color = state.colors[i % state.colors.length]; });
+  order.unshift(...STAFF.map((g) => ({ ...g, cwd: '' })));
+  const savedMembers = new Map((saved?.members || []).map((m) => [m.id, m]));
+  const members = new Map();
+  for (const s of state.sessions) {
+    const m = savedMembers.get(s.id);
+    members.set(s.id, m
+      ? { checked: true, name: m.name, groupKey: m.groupKey }
+      : { checked: !saved && s.suggested, name: shortName(s.title), groupKey: defaultGroup(s, byId).key });
+  }
+  model = { sourceId: state.sourceId, groups: order, members };
+}
+
+function selection() {
+  const byId = new Map(state.sessions.map((s) => [s.id, s]));
+  const members = [];
+  for (const g of model.groups) {
+    for (const s of treeOrder(g.key, byId)) {
+      const m = model.members.get(s.id);
+      if (m.checked && s.hasTranscript) members.push({ id: s.id, name: m.name, groupKey: g.key });
+    }
+  }
+  const used = new Set(members.map((m) => m.groupKey));
+  const groups = model.groups.filter((g) => used.has(g.key) && !g.fixed).map(({ key, label, color }) => ({ key, label, color }));
+  return { sourceId: model.sourceId, groups, members };
+}
+
+/** The sessions placed in one group: parents first (most recent first), each followed by its sub-sessions. */
+function treeOrder(groupKey, byId) {
+  const inGroup = state.sessions.filter((s) => model.members.get(s.id).groupKey === groupKey);
+  const ids = new Set(inGroup.map((s) => s.id));
+  const kids = new Map();
+  for (const s of inGroup) if (s.parentId && ids.has(s.parentId)) (kids.get(s.parentId) || kids.set(s.parentId, []).get(s.parentId)).push(s);
+  const out = [];
+  const walk = (s, depth) => { out.push(Object.assign(s, { depth })); for (const k of kids.get(s.id) || []) walk(k, depth + 1); };
+  for (const s of inGroup) if (!(s.parentId && ids.has(s.parentId))) walk(s, 0);
+  return out;
+}
+
+// ---- drawing the list -------------------------------------------------------------------------------------------
+
+function render() {
+  const byId = new Map(state.sessions.map((s) => [s.id, s]));
+  const box = $('groups');
+  const recent = [], older = [];
+  for (const g of model.groups) {
+    const rows = treeOrder(g.key, byId).filter((s) => showArchived || !s.archived || model.members.get(s.id).checked);
+    if (g.fixed) { recent.push(groupCard(g, rows, rows.filter((s) => model.members.get(s.id).checked).length)); continue; }
+    if (!rows.length) continue;
+    const chosen = rows.filter((s) => model.members.get(s.id).checked).length;
+    const last = Math.max(...rows.map((s) => s.lastActivityAt));
+    const card = groupCard(g, rows, chosen);
+    (chosen || Date.now() - last < OLD_DAYS * 86400e3 ? recent : older).push(card);
+  }
+  const olderBox = older.length ? el('details', { className: 'older' }, el('summary', { textContent: `${older.length} older groups (nothing in the last ${OLD_DAYS} days)` }), ...older) : null;
+  box.replaceChildren(...recent, olderBox);
+}
+
+function groupCard(g, rows, chosen) {
+  if (g.fixed) {
+    // a staff desk: its name and what it is for, the session at it (or how to put one there)
+    const dot = el('span', { className: 'swatch' });
+    dot.style.background = g.color;
+    const head = el('div', { className: 'group-head' }, dot, el('strong', { textContent: g.label, style: 'flex:1' }),
+      el('span', { className: 'group-meta', textContent: g.note }));
+    const card = el('div', { className: 'group' + (chosen ? '' : ' empty') }, head);
+    for (const s of rows) card.append(sessionRow(s, g));
+    if (!rows.length) card.append(el('div', { className: 'group-path', style: 'padding:6px 10px 8px 36px', textContent: `No one yet: choose "${g.menu}" in a session's menu.` }));
+    return card;
+  }
+  const swatch = el('button', { className: 'swatch', title: 'Room colour: click for the next one' });
+  swatch.style.background = g.color;
+  swatch.onclick = () => { const c = state.colors; g.color = c[(c.indexOf(g.color) + 1) % c.length]; render(); schedulePreview(); };
+  const name = el('input', { type: 'text', value: g.label, title: 'Group (room) name' });
+  name.oninput = () => { g.label = name.value; schedulePreview(); };
+  const head = el('div', { className: 'group-head' }, swatch, name, el('span', { className: 'group-meta', textContent: `${chosen} of ${rows.length} shown` }));
+  const card = el('div', { className: 'group' + (chosen ? '' : ' empty') }, head);
+  if (g.cwd) card.append(el('div', { className: 'group-path', textContent: g.cwd, title: g.cwd }));
+  for (const s of rows) card.append(sessionRow(s, g));
+  return card;
+}
+
+function sessionRow(s, g) {
+  const m = model.members.get(s.id);
+  const box = el('input', { type: 'checkbox', checked: m.checked && s.hasTranscript, disabled: !s.hasTranscript });
+  box.onchange = () => { m.checked = box.checked; render(); schedulePreview(); };
+  const name = el('input', { type: 'text', className: 'name', value: m.name, title: 'Name shown in the office' });
+  name.oninput = () => { m.name = name.value; schedulePreview(); };
+  const [cls, text] = pill(s);
+  const move = el('select', { title: 'Move to another group (room), or to the head\'s desk or the reception' });
+  for (const other of model.groups) move.append(el('option', { value: other.key, textContent: other.menu || other.label || '(unnamed)', selected: other.key === g.key }));
+  move.append(el('option', { value: '__new', textContent: 'New group…' }));
+  move.onchange = () => {
+    let key = move.value;
+    if (key === '__new') {
+      key = `new-${Date.now()}`;
+      model.groups.splice(STAFF.length, 0, { key, label: 'New group', color: state.colors[model.groups.length % state.colors.length], cwd: '' });
+    }
+    if (isStaff(key)) {
+      // one session at each staff desk: whoever sat there goes back to its own group
+      const byId = new Map(state.sessions.map((x) => [x.id, x]));
+      for (const [id, other] of model.members) if (other.groupKey === key && id !== s.id) other.groupKey = defaultGroup(byId.get(id), byId).key;
+    }
+    m.groupKey = key;
+    m.checked = s.hasTranscript;
+    render(); schedulePreview();
+  };
+  const row = el('div', { className: `row${s.depth ? ' child' : ''}${m.checked ? '' : ' off'}` },
+    box, name, el('span', { className: `pill ${cls}`, textContent: text }),
+    el('span', { className: 'ago', textContent: ago(s.lastActivityAt), title: new Date(s.lastActivityAt).toLocaleString() }), move);
+  if (s.depth) row.style.paddingLeft = `${10 + 20 * s.depth}px`;
+  const bits = [`level ${s.depth + 1}`];
+  if (m.name.trim() !== s.title) bits.push(s.title);
+  if (s.detail) bits.push(s.detail);
+  else if (s.recap) bits.push(s.recap);
+  if (!s.hasTranscript) bits.push('no log on this PC');
+  if (s.archived) bits.push('archived');
+  const sub = el('div', { className: 'sub', textContent: bits.join(' · '), title: [s.detail, s.recap].filter(Boolean).join('\n\n') });
+  if (s.suggested && !m.checked) sub.prepend(el('span', { className: 'badge', textContent: 'recent · ' }));
+  row.append(sub);
+  return row;
+}
+
+// ---- preview ----------------------------------------------------------------------------------------------------
+
+let previewTimer = null, previewSeq = 0;
+function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 300); }
+
+async function preview() {
+  const sel = selection(), seq = ++previewSeq;
+  if (!sel.members.length) { drawMap(null); $('summary').textContent = 'Nothing ticked yet.'; return; }
+  try {
+    const p = await api('/api/preview', sel);
+    if (seq !== previewSeq) return;
+    $('summary').textContent = `${p.members.length} sessions in ${new Set(p.rooms.map((r) => r.label)).size} groups`;
+    drawMap(p);
+    setMsg('');
+  } catch (e) { setMsg(e.message, true); }
+}
+
+function drawMap(p) {
+  const cv = $('map'), ctx = cv.getContext('2d');
+  const css = getComputedStyle(document.documentElement);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!p) return;
+  const cols = p.building.cols, rows = p.building.rows;
+  const t = Math.min(cv.width / cols, 1000 / rows);
+  cv.height = Math.ceil(rows * t);
+  const names = new Map(p.members.map((m) => [m.id, m.dirName]));
+  ctx.textBaseline = 'top';
+  // the building's outline, and its empty offices (ready for groups not made yet)
+  ctx.strokeStyle = css.getPropertyValue('--mute'); ctx.lineWidth = 1.5;
+  ctx.strokeRect(0.75, t + 0.75, cols * t - 1.5, (rows - 1) * t - 1.5);
+  ctx.setLineDash([4, 4]);
+  for (const r of p.building.empty) ctx.strokeRect(r.x * t + 1.5, r.y * t + 1.5, r.w * t - 3, r.h * t - 3);
+  ctx.setLineDash([]);
+  ctx.fillStyle = css.getPropertyValue('--sub'); ctx.font = `${Math.max(10, t * 0.7)}px Segoe UI, sans-serif`;
+  for (const r of [...p.building.shared, ...p.building.empty.map((e) => ({ ...e, label: 'empty' }))]) {
+    ctx.strokeRect(r.x * t + 1.5, r.y * t + 1.5, r.w * t - 3, r.h * t - 3);
+    ctx.fillText(r.label, (r.x + 1.2) * t, (r.y + 1.5) * t, (r.w - 2.4) * t);
+  }
+  for (const r of p.rooms) {
+    ctx.fillStyle = css.getPropertyValue('--panel');
+    ctx.fillRect(r.x * t, r.y * t, r.w * t, r.h * t);
+    ctx.strokeStyle = r.color; ctx.lineWidth = 3;
+    ctx.strokeRect(r.x * t + 1.5, r.y * t + 1.5, r.w * t - 3, r.h * t - 3);
+    // the name sign on the back wall (or the name in the corner, when the room is too narrow for one)
+    ctx.font = `700 ${Math.max(10, t * 0.7)}px Segoe UI, sans-serif`;
+    if (r.sign) {
+      ctx.fillStyle = r.color; ctx.fillRect(r.sign.col * t, (r.y - 0.15) * t, r.sign.tiles * t, 1.1 * t);
+      ctx.strokeStyle = '#532e3d'; ctx.lineWidth = 1.5; ctx.strokeRect(r.sign.col * t, (r.y - 0.15) * t, r.sign.tiles * t, 1.1 * t);
+      ctx.fillStyle = '#261c18'; ctx.textAlign = 'center';
+      ctx.fillText(r.sign.text, (r.sign.col + r.sign.tiles / 2) * t, (r.y + 0.05) * t, (r.sign.tiles - 0.3) * t);
+      ctx.textAlign = 'left';
+    } else {
+      ctx.fillStyle = r.color; ctx.fillText(r.label, r.x * t + t * 1.2, r.y * t + t * 0.25, (r.w - 2.4) * t);
+    }
+    for (const d of r.desks) {   // a cubicle: its desk and chair
+      ctx.fillStyle = r.color; ctx.globalAlpha = d.head ? 0.85 : 0.35;
+      ctx.fillRect(d.col * t, d.row * t, (d.w ?? 3) * t, (d.h ?? 2) * t);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = css.getPropertyValue('--text'); ctx.font = `${d.head ? 600 : 400} ${Math.max(9, t * 0.55)}px Segoe UI, sans-serif`;
+      ctx.fillText((d.head ? '★ ' : '') + (names.get(d.id) || ''), d.col * t, (d.row + 0.4) * t, (d.w ?? 3) * t);
+    }
+  }
+  // the staff: the manager at the head's desk, the receptionist behind the counter
+  for (const st of p.building.staff || []) {
+    const g = STAFF.find((x) => x.key === `__${st.role}`);
+    ctx.fillStyle = g ? g.color : '#888';
+    ctx.fillRect(st.col * t, st.row * t, t, t);
+    ctx.fillStyle = css.getPropertyValue('--text'); ctx.font = `600 ${Math.max(9, t * 0.55)}px Segoe UI, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(names.get(st.id) || '', (st.col + 0.5) * t, (st.row + 1.15) * t, 8 * t);
+    ctx.textAlign = 'left';
+  }
+}
+
+function setMsg(text, err) { $('msg').textContent = text; $('msg').className = 'msg' + (err ? ' err' : ''); }
+
+// ---- header -----------------------------------------------------------------------------------------------------
+
+function renderHeader() {
+  $('source').replaceChildren(...state.sources.map((s) => el('option', { value: s.id, textContent: s.label, selected: s.id === state.sourceId })));
+  if (document.activeElement !== $('hours')) $('hours').value = state.suggestHours;
+  const o = state.office;
+  $('odot').className = 'dot' + (o.running ? ' on' : '');
+  $('otext').textContent = state.busy || (o.running ? `office running · ${o.members} sessions` : o.error || 'office stopped');
+  $('open').disabled = $('stop').disabled = !o.running;
+}
+
+async function load(sourceId) {
+  state = await api('/api/state' + (sourceId ? `?source=${encodeURIComponent(sourceId)}` : ''));
+  buildModel();
+  renderHeader(); render(); preview();
+}
+
+/** Every few seconds: new statuses and times, without touching what you are editing. */
+async function refresh() {
+  try {
+    const next = await api(`/api/state?source=${encodeURIComponent(state.sourceId)}`);
+    state = next;
+    const byId = new Map(state.sessions.map((s) => [s.id, s]));
+    for (const s of state.sessions) {
+      if (model.members.has(s.id)) continue;            // a session that started since: unticked, in its tree's room
+      const g = defaultGroup(s, byId);
+      model.members.set(s.id, { checked: false, name: shortName(s.title), groupKey: g.key });
+      if (!model.groups.some((x) => x.key === g.key)) model.groups.push({ ...g, color: state.colors[model.groups.length % state.colors.length] });
+    }
+    renderHeader();
+    if (!document.activeElement || document.activeElement.tagName !== 'INPUT' || document.activeElement.type === 'checkbox') render();
+  } catch { /* the server is restarting */ }
+}
+
+$('source').onchange = () => load($('source').value);
+$('archived').onchange = () => { showArchived = $('archived').checked; render(); };
+$('hours').onchange = async () => {
+  await api('/api/settings', { suggestHours: +$('hours').value });
+  state = await api(`/api/state?source=${encodeURIComponent(state.sourceId)}`);
+  render();
+};
+$('suggest').onclick = () => { for (const s of state.sessions) model.members.get(s.id).checked = s.suggested; render(); schedulePreview(); };
+$('none').onclick = () => { for (const m of model.members.values()) m.checked = false; render(); schedulePreview(); };
+$('apply').onclick = async () => {
+  $('apply').disabled = true; setMsg('Starting the office…');
+  try {
+    const r = await api('/api/apply', selection());
+    setMsg(`The office shows ${r.count} sessions in ${r.groups} groups. Open it with "Open office".${editsNote(r)}`);
+  } catch (e) { setMsg(e.message, true); }
+  $('apply').disabled = false;
+  refresh();
+};
+// your own changes to the layout (made in the office's layout editor), kept when the office is laid out again
+function editsNote(r) {
+  const e = r.edits;
+  if (!e || !(e.kept + e.dropped)) return '';
+  return ` Your layout changes: ${e.kept} kept` + (e.dropped ? `, ${e.dropped} no longer fit the floor plan.` : '.');
+}
+$('forget').onclick = async () => {
+  if (!confirm('Throw away the changes you made in the office\'s layout editor? The office is laid out afresh.')) return;
+  $('forget').disabled = true; setMsg('Laying the office out afresh…');
+  try {
+    const r = await api('/api/forget-edits', {});
+    setMsg(r.count ? `Your layout changes are gone; the office shows ${r.count} sessions in ${r.groups} groups.` : 'Your layout changes are gone.');
+  } catch (e) { setMsg(e.message, true); }
+  $('forget').disabled = false;
+};
+$('open').onclick = () => api('/api/open-office', {}).catch((e) => setMsg(e.message, true));
+$('stop').onclick = async () => { await api('/api/stop-office', {}); refresh(); };
+
+load().catch((e) => setMsg(e.message, true));
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

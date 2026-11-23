@@ -9,3 +9,6 @@ webview-ui/dist/
 webview-ui/public/
 scripts/*.html
 
+
+# session-office: a project of its own, in its own style
+session-office/

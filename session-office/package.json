@@ -1,0 +1,16 @@
+{
+  "name": "session-office",
+  "version": "0.1.0",
+  "description": "Shows the sessions of a Claude desktop app as a Pixel Agents office, read-only",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/main.js",
+    "demo": "node src/demo.js",
+    "test": "node --test test/core.test.js test/asks.test.js"
+  },
+  "dependencies": {
+    "pixel-agents": "1.5.0"
+  }
+}

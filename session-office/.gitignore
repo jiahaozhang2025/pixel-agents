@@ -1,0 +1,7 @@
+node_modules/
+# everything the tool writes: your selections (session titles), the log copies, Pixel Agents' own home
+runtime/
+# the demo's own (npm run demo)
+runtime-demo/
+# screenshots of your own office
+shots/
