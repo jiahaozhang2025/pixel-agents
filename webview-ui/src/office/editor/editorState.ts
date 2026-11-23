@@ -115,6 +115,9 @@ export class EditorState {
   /** First tile of an area drag sets direction: true=erase same label, false=paint. */
   areaDragErasing: boolean | null = null;
 
+  /** session-office branch: the Collection entry (collectionKey) last sampled or picked, shown selected. */
+  collectionPick: string | null = null;
+
   /**
    * Enter the undo session an edit belongs to. Returns true when the edit opens
    * a new undo entry — the caller pushes undo then — and false when it extends

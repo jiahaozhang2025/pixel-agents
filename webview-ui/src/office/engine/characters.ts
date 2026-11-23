@@ -211,9 +211,10 @@ export function updateCharacter(
     }
 
     case CharacterState.WALK: {
-      // Walk animation
-      if (ch.frameTimer >= WALK_FRAME_DURATION_SEC) {
-        ch.frameTimer -= WALK_FRAME_DURATION_SEC;
+      // Walk animation (session-office: at the character's own pace, steps as slow as the walk)
+      const pace = ch.walkScale ?? 1;
+      if (ch.frameTimer >= WALK_FRAME_DURATION_SEC / pace) {
+        ch.frameTimer -= WALK_FRAME_DURATION_SEC / pace;
         ch.frame = (ch.frame + 1) % 4;
       }
 
@@ -272,7 +273,7 @@ export function updateCharacter(
       const nextTile = ch.path[0];
       ch.dir = directionBetween(ch.tileCol, ch.tileRow, nextTile.col, nextTile.row);
 
-      ch.moveProgress += (WALK_SPEED_PX_PER_SEC / TILE_SIZE) * dt;
+      ch.moveProgress += ((WALK_SPEED_PX_PER_SEC * pace) / TILE_SIZE) * dt;
 
       const fromCenter = tileCenter(ch.tileCol, ch.tileRow);
       const toCenter = tileCenter(nextTile.col, nextTile.row);
@@ -320,7 +321,8 @@ export function updateCharacter(
 export function getCharacterSprite(ch: Character, sprites: CharacterSprites): SpriteData {
   switch (ch.state) {
     case CharacterState.TYPE:
-      if (isReadingTool(ch.currentTool)) {
+      // on a break: reading pose unless playing (video games type away)
+      if (ch.life ? ch.life.pose !== 'sitType' : isReadingTool(ch.currentTool)) {
         return sprites.reading[ch.dir][ch.frame % 2];
       }
       return sprites.typing[ch.dir][ch.frame % 2];

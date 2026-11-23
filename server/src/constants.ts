@@ -160,6 +160,15 @@ export const STANDALONE_TOKEN_FILE_NAME = 'standalone-token';
 // ── Layout/Config Persistence ──────────────────────────────
 export const LAYOUT_FILE_DIR = '.pixel-agents';
 export const LAYOUT_FILE_NAME = 'layout.json';
+/** session-office's per-character extras (see httpServer registerSessionOfficeRoute). */
+export const SESSION_OFFICE_FILE = 'session-office.json';
+/** Each session's latest replies, which the office's reading box loads while it is open. */
+export const SESSION_OFFICE_ANSWERS_FILE = 'session-office-answers.json';
+/** Questions typed in the office, appended here one JSON line each for session-office to take and answer. */
+export const SESSION_OFFICE_ASKS_FILE = 'session-office-asks.jsonl';
+/** The longest question (characters) and the longest name of whom it is for. */
+export const SESSION_OFFICE_ASK_TEXT_MAX = 2000;
+export const SESSION_OFFICE_ASK_TO_MAX = 120;
 export const LAYOUT_FILE_POLL_INTERVAL_MS = 2000;
 export const LAYOUT_REVISION_KEY = 'layoutRevision';
 export const CONFIG_FILE_NAME = 'config.json';

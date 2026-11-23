@@ -25,6 +25,7 @@ import {
   layoutToTileMap,
 } from '../layout/layoutSerializer.js';
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
+import { soAgent } from '../sessionOffice.js';
 import { getPetCount, getPetName } from '../sprites/petSpriteData.js';
 import { getLoadedCharacterCount } from '../sprites/spriteData.js';
 import type {
@@ -38,8 +39,10 @@ import type {
   TileType as TileTypeVal,
 } from '../types.js';
 import { CharacterState, Direction, PetState, TILE_SIZE } from '../types.js';
+import { setActiveWallSet } from '../wallTiles.js';
 import { createCharacter, updateCharacter } from './characters.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
+import { OfficeLife } from './officeLife.js';
 import { createPet, updatePet } from './petEntity.js';
 import { anchorTile, closestFreeSeat } from './seatPlacement.js';
 
@@ -60,6 +63,8 @@ export class OfficeState {
   walkableTiles: Array<{ col: number; row: number }>;
   characters: Map<number, Character> = new Map();
   pets: Pet[] = [];
+  /** Breaks, visits, waiting at the desk (session-office branch). */
+  readonly life = new OfficeLife();
   /** Accumulated time for furniture animation frame cycling */
   furnitureAnimTimer = 0;
   private _selectedAgentId: number | null = null;
@@ -123,6 +128,7 @@ export class OfficeState {
 
   constructor(layout?: OfficeLayout) {
     this.layout = layout || createDefaultLayout();
+    setActiveWallSet(this.layout.wallSet ?? 0);
     this.tileMap = layoutToTileMap(this.layout);
     this.seats = layoutToSeats(this.layout.furniture);
     this.blockedTiles = getBlockedTiles(this.layout.furniture);
@@ -136,6 +142,7 @@ export class OfficeState {
    *  @param shift Optional pixel shift to apply when grid expands left/up */
   rebuildFromLayout(layout: OfficeLayout, shift?: { col: number; row: number }): void {
     this.layout = layout;
+    setActiveWallSet(layout.wallSet ?? 0);
     this.tileMap = layoutToTileMap(layout);
     this.seats = layoutToSeats(layout.furniture);
     this.blockedTiles = getBlockedTiles(layout.furniture);
@@ -827,8 +834,13 @@ export class OfficeState {
   setAgentActive(id: number, active: boolean): void {
     const ch = this.characters.get(id);
     if (ch) {
+      // session-office's live state, when there is one, decides: an SSH session's
+      // transcript reaches Pixel Agents late (often a whole turn at once)
+      const so = ch.isSubagent ? undefined : soAgent(ch.directoryName);
+      if (so) active = so.state === 'working';
+      const changed = ch.isActive !== active;
       ch.isActive = active;
-      if (!active) {
+      if (!active && (changed || !so) && !ch.life) {
         // Sentinel -1: signals turn just ended, skip next seat rest timer.
         // Prevents the WALK handler from setting a 2-4 min rest on arrival.
         ch.seatTimer = -1;
@@ -1138,6 +1150,8 @@ export class OfficeState {
     }
 
     const toDelete: number[] = [];
+    // breaks, visits, waiting at the desk: the characters it moves skip the FSM this frame
+    const driven = this.life.update(this, dt);
     for (const ch of this.characters.values()) {
       const effect = advanceMatrixEffect(ch, dt);
       if (effect !== 'none') {
@@ -1146,9 +1160,11 @@ export class OfficeState {
       }
 
       // Temporarily unblock own seat so character can pathfind to it
-      this.withOwnSeatUnblocked(ch, () =>
-        updateCharacter(ch, dt, this.walkableTiles, this.seats, this.tileMap, this.blockedTiles),
-      );
+      if (!driven.has(ch.id)) {
+        this.withOwnSeatUnblocked(ch, () =>
+          updateCharacter(ch, dt, this.walkableTiles, this.seats, this.tileMap, this.blockedTiles),
+        );
+      }
 
       // Tick bubble timer for waiting bubbles
       if (ch.bubbleType === 'waiting') {

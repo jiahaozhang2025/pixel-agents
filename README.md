@@ -23,6 +23,21 @@
 
 <br/>
 
+> **This is a fork** of [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents), based on v1.5.0, with the
+> changes [Session Office](../../tree/main/session-office) builds on. Session Office shows a Claude desktop app's
+> sessions as this office. Branch `core` (this one) holds the Pixel Agents changes on their own; `main` adds Session
+> Office itself in `session-office/`.
+>
+> - **Session cards**: hover over a character for its card with the session's latest reply (Markdown, in a plain
+>   screen font); click to keep it open. An **Ask** box and a bell on the reception counter send questions to
+>   session-office (`/api/session-office/*` routes on the standalone server).
+> - **Office life**: characters take breaks, chat at each other's desks, stroll and visit; daylight and a campus view
+>   through the windows, lights at night.
+> - **Editor and look**: wooden floor patterns and a wooden wall set (`layout.wallSet`), a **Collection** tab with a
+>   **Sample** tool, layouts up to 130 x 80 tiles, panning with the arrow keys or WASD.
+>
+> Without session-office's data, the office behaves as plain Pixel Agents. Upstream's README follows.
+
 Pixel Agents turns the AI coding agents running in your terminals into animated pixel-art characters working in a tiny office. They walk to their desks, sit down, type when they're editing files, read when they're searching, and flag you visually when they're stuck waiting for input.
 
 It ships in two forms from the same codebase:

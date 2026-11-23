@@ -4,8 +4,9 @@ import type { ColorValue } from './components/ui/types.js';
 export const TILE_SIZE = 16;
 export const DEFAULT_COLS = 20;
 export const DEFAULT_ROWS = 11;
-export const MAX_COLS = 64;
-export const MAX_ROWS = 64;
+// session-office branch: as large as session-office lays an office out (it used to stop at 64 x 64)
+export const MAX_COLS = 130;
+export const MAX_ROWS = 80;
 
 // ── Character Animation ─────────────────────────────────────
 export const WALK_SPEED_PX_PER_SEC = 48;
@@ -79,6 +80,20 @@ export const WALL_COLOR = '#3A3A5C';
 // ── Camera ───────────────────────────────────────────────────
 export const CAMERA_FOLLOW_LERP = 0.1;
 export const CAMERA_FOLLOW_SNAP_THRESHOLD = 0.5;
+/** Keyboard pan: the arrow keys and WASD move the view this fast (CSS px a second), Shift this many times faster. */
+export const KEY_PAN_SPEED_PX_PER_SEC = 700;
+export const KEY_PAN_FAST_FACTOR = 2.5;
+/** Each pan key (e.key, letters in lower case) and the way it moves the view: [x, y], +x showing more to the right. */
+export const KEY_PAN_DIRECTIONS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  a: [-1, 0],
+  d: [1, 0],
+  w: [0, -1],
+  s: [0, 1],
+};
 
 // ── Zoom ─────────────────────────────────────────────────────
 export const ZOOM_MIN = 1;
@@ -560,3 +575,276 @@ export const VISUAL_VIEWPORT_FULL_EPSILON_PX = 1;
  *  (with an editable focused) = the software keyboard is up. Well above an
  *  address bar collapsing (~56 px), well below any on-screen keyboard. */
 export const KEYBOARD_MIN_HEIGHT_PX = 150;
+
+// ── Session Office (the session-office branch) ──────────────
+// See office/sessionOffice.ts (extras from the bridge), office/engine/officeLife.ts
+// (breaks and visits) and office/engine/daylight.ts (window skies, day and night).
+/** How often the office reads session-office's extras. */
+export const SO_POLL_INTERVAL_MS = 1500;
+/** Extras older than this mean the bridge stopped: fall back to Pixel Agents' own behaviour. */
+export const SO_STALE_AFTER_MS = 30_000;
+/** A message is shown as a visit only while this fresh (older ones, e.g. on a page reload, are history). */
+export const SO_TALK_FRESH_MS = 45_000;
+/** How long the visitor and the visited talk before the visitor walks back. */
+export const SO_VISIT_TALK_SEC = 9;
+/** A break activity lasts this long (s), at random in between. With the sit and the chances below, about a fifth of
+ *  those off work are on a break (walking there or at it) at any time, the rest mostly at their desks. */
+export const SO_ACTIVITY_MIN_SEC = 50;
+export const SO_ACTIVITY_MAX_SEC = 120;
+/** Off work, a character sits at its desk this long (s) before getting up (also right after a turn ends). Off work
+ *  it spends most of its time here: each time it gets up it does one thing and comes straight back. */
+export const SO_DESK_REST_MIN_SEC = 180;
+export const SO_DESK_REST_MAX_SEC = 380;
+/** Off work, a character stands this long (s) before it does the next thing (and after it, before walking back). */
+export const SO_IDLE_PAUSE_MIN_SEC = 4;
+export const SO_IDLE_PAUSE_MAX_SEC = 10;
+/** A stroll goes at most this many tiles, within the character's own office. */
+export const SO_STROLL_RADIUS = 3;
+/** Off work, characters walk at this fraction of Pixel Agents' pace; a visitor a bit faster. */
+export const SO_IDLE_WALK_SCALE = 0.5;
+export const SO_VISIT_WALK_SCALE = 0.8;
+/** When a character gets up from its desk off work: the chance it goes over to a colleague's desk for a chat... */
+export const SO_CHAT_CHANCE = 0.15;
+/** ...else the chance it takes a break... */
+export const SO_ACTIVITY_CHANCE = 0.55;
+/** ...else the chance it takes a few steps round its office (else it sits back down). */
+export const SO_STROLL_CHANCE = 0.5;
+/** Chance to look for a partner (ping-pong, pool, foosball) for a break when one is free. */
+export const SO_PAIR_CHANCE = 0.4;
+/** Break spots in the shared rooms (break room, reception, head office) count this much against one in its own
+ *  office... */
+export const SO_PUBLIC_SPOT_WEIGHT = 1;
+/** ...and only this close (tiles). Spots in other offices are never used. */
+export const SO_PUBLIC_SPOT_MAX_DIST = 70;
+/** A chat at a colleague's desk lasts this long (s), at random in between. */
+export const SO_CHAT_MIN_SEC = 15;
+export const SO_CHAT_MAX_SEC = 35;
+/** One line of a chat: a speech bubble shows this long, then the other one talks. */
+export const SO_CHAT_LINE_MIN_SEC = 1.0;
+export const SO_CHAT_LINE_MAX_SEC = 2.4;
+/** The session card's size and placement (CSS px): the width, and how tall it is while only hovered (a preview). */
+export const SO_CARD_WIDTH_PX = 560;
+export const SO_CARD_PREVIEW_MAX_PX = 460;
+export const SO_CARD_GAP_PX = 28;
+export const SO_CARD_MARGIN_PX = 8;
+export const SO_CARD_Z_INDEX = 60;
+/** Asking in the office: who a question for the reception is addressed to (session-office's asks.js knows it too),
+ *  the bell on the reception counter that opens the box, and the box. */
+export const SO_ASK_RECEPTION = '@reception';
+export const SO_ASK_BELL_TYPE = 'SO_ASK_BELL';
+export const SO_ASK_PANEL_WIDTH_PX = 620;
+/** The box's text size (CSS px): the reader can change it (A- / A+), remembered in this browser. */
+export const SO_READ_FONT_PX = 15;
+export const SO_READ_FONT_MIN_PX = 13;
+export const SO_READ_FONT_MAX_PX = 24;
+export const SO_READ_FONT_KEY = 'session-office.readFontPx';
+/** The sessions' latest replies are loaded this often. */
+export const SO_REPLIES_REFRESH_MS = 3000;
+/** A reply shorter than this (characters) is a quick note: the one before it is shown open too. */
+export const SO_REPLY_SHORT_CHARS = 400;
+export const SO_ASK_PANEL_Z_INDEX = 70;
+export const SO_ASK_BELL_Z_INDEX = 44;
+export const SO_ASK_REFRESH_MS = 1000;
+export const SO_ASK_YOU_BG = '#2c2b6d';
+export const SO_ASK_FAILED_COLOR = '#ff8a80';
+export const SO_CARD_MAX_RECENT = 5;
+/** Label lines are cut to this many characters (sub-agents' long subtask titles too). */
+export const SO_LABEL_MAX_CHARS = 30;
+export const SO_REVIEW_DOT_COLOR = '#5aa9e8';
+export const SO_CHAT_BUBBLE_BG = '#f4f4f8';
+export const SO_CHAT_BUBBLE_INK = '#22202a';
+export const SO_CARD_MUTED_COLOR = '#a8a4b8';
+export const SO_CARD_DONE_COLOR = '#7cc87a';
+export const SO_CARD_NOW_COLOR = '#e8c65a';
+export const SO_CARD_NEEDS_COLOR = '#e8915a';
+// Window glass (sprite px inside the 32×32 SO_WINDOW sprite).
+export const SO_WINDOW_GLASS = { x: 3, y: 6, w: 26, h: 17 } as const;
+/** A tall wall's long window (SO_FACADE_win_<tiles>, drawn by session-office's walls.js): its glass, in sprite px. */
+export const SO_FACADE_GLASS = { x: 5, top: 32, bottom: 57 } as const;
+/**
+ * The view through the windows (the office is on the ground floor of a campus building), by day and by night: across
+ * a lawn, past a footpath with lamp posts and benches and a hedge under the sill, the halls on the far side of the
+ * quad (brick, one with a clock tower, a stone library with columns) among trees.
+ */
+export const SO_CAMPUS_FAR_TREES_DAY = '#7fa88a';
+export const SO_CAMPUS_FAR_TREES_NIGHT = '#101a2c';
+export const SO_CAMPUS_BRICK_DAY = '#a3563c';
+export const SO_CAMPUS_BRICK_NIGHT = '#24161e';
+export const SO_CAMPUS_BRICK_SHADE_DAY = '#8a4632';
+export const SO_CAMPUS_BRICK_SHADE_NIGHT = '#1c1118';
+export const SO_CAMPUS_ROOF_DAY = '#5a5f6e';
+export const SO_CAMPUS_ROOF_NIGHT = '#141624';
+export const SO_CAMPUS_STONE_DAY = '#d8d0bc';
+export const SO_CAMPUS_STONE_NIGHT = '#2a2a34';
+export const SO_CAMPUS_STONE_SHADE_DAY = '#b4ab96';
+export const SO_CAMPUS_STONE_SHADE_NIGHT = '#202028';
+export const SO_CAMPUS_TOWER_DAY = '#ece4d0';
+export const SO_CAMPUS_TOWER_NIGHT = '#30303c';
+export const SO_CAMPUS_SPIRE_DAY = '#5f9e8a';
+export const SO_CAMPUS_SPIRE_NIGHT = '#16262a';
+export const SO_CAMPUS_CLOCK_DAY = '#f8f6ee';
+export const SO_CAMPUS_CLOCK_NIGHT = '#e8dca0';
+export const SO_CAMPUS_GLASS_DAY = '#bcd4e2';
+export const SO_CAMPUS_GLASS_NIGHT = '#141a2e';
+export const SO_CAMPUS_LIT = '#ffd88a';
+export const SO_CAMPUS_DOOR_DAY = '#5a3a2a';
+export const SO_CAMPUS_DOOR_NIGHT = '#120c10';
+export const SO_CAMPUS_TREE_DAY = '#3f7f44';
+export const SO_CAMPUS_TREE_NIGHT = '#0a1a12';
+export const SO_CAMPUS_TREE_LIGHT_DAY = '#5ea852';
+export const SO_CAMPUS_TREE_LIGHT_NIGHT = '#0e2216';
+export const SO_CAMPUS_TRUNK_DAY = '#6b4a32';
+export const SO_CAMPUS_TRUNK_NIGHT = '#140e0c';
+/** The lawn in mown stripes: two greens. */
+export const SO_CAMPUS_LAWN_DAY: readonly [string, string] = ['#6fae52', '#7aba5c'];
+export const SO_CAMPUS_LAWN_NIGHT: readonly [string, string] = ['#10261a', '#132c1e'];
+export const SO_CAMPUS_PATH_DAY = '#d9cfb4';
+export const SO_CAMPUS_PATH_NIGHT = '#26242c';
+export const SO_CAMPUS_PATH_EDGE_DAY = '#b8ae94';
+export const SO_CAMPUS_PATH_EDGE_NIGHT = '#1c1a22';
+export const SO_CAMPUS_HEDGE_DAY = '#2f6b3a';
+export const SO_CAMPUS_HEDGE_NIGHT = '#08140c';
+export const SO_CAMPUS_HEDGE_LIGHT_DAY = '#3f8a4a';
+export const SO_CAMPUS_HEDGE_LIGHT_NIGHT = '#0c1a10';
+export const SO_CAMPUS_FLOWERS: readonly string[] = ['#e9a0b8', '#f4f4f8', '#e8c04a', '#d06a8a'];
+export const SO_CAMPUS_LAMP_POST = '#2e2e36';
+export const SO_CAMPUS_LAMP_DAY = '#e8e4d8';
+export const SO_CAMPUS_LAMP_LIT = '#ffe6a0';
+export const SO_CAMPUS_LAMP_GLOW_RGB = '255, 220, 140';
+export const SO_CAMPUS_BENCH_DAY = '#8a5a34';
+export const SO_CAMPUS_BENCH_NIGHT = '#1c140e';
+/** People walking along the footpath: skin, hair, shirts, trousers. */
+export const SO_CAMPUS_SKIN: readonly string[] = ['#f0c8a0', '#c89070', '#8a5a3c', '#e8b48a'];
+export const SO_CAMPUS_HAIR: readonly string[] = [
+  '#2a1e18',
+  '#5a3a22',
+  '#d8b060',
+  '#1a1a22',
+  '#8a3a22',
+];
+export const SO_CAMPUS_SHIRT: readonly string[] = [
+  '#c0392b',
+  '#2d5c8a',
+  '#e8c04a',
+  '#3f8a5a',
+  '#8e5aa8',
+  '#f4f4f8',
+  '#e8915a',
+];
+export const SO_CAMPUS_TROUSERS: readonly string[] = ['#2a2e44', '#4a4a52', '#3a5a8a', '#5a4a3a'];
+/** How many people walk the path for each 100 px of the office's width, and how fast (px a second). */
+export const SO_CAMPUS_WALKERS_PER_100PX = 0.9;
+export const SO_CAMPUS_WALK_MIN_SPEED = 3;
+export const SO_CAMPUS_WALK_MAX_SPEED = 6;
+/** The layout editor's Collection tab: thumbnail size (CSS px). */
+export const SO_COLLECTION_THUMB_PX = 36;
+export const SO_BIRD_COLOR = '#2a2a3a';
+/** How many view pictures to keep drawn (one per window, redrawn every few minutes as the light changes). */
+export const SO_VIEW_CACHE_MAX = 96;
+/** Sky colours through the day: [hour, top, bottom]. Interpolated in between. */
+export const SO_SKY_KEYS: ReadonlyArray<readonly [number, string, string]> = [
+  [0, '#070b24', '#141c44'],
+  [4.5, '#070b24', '#1a2250'],
+  [5.5, '#2a2c64', '#c0607a'],
+  [6.5, '#4f6fb8', '#f4a868'],
+  [8, '#4f9ae0', '#a8d8f8'],
+  [16.5, '#4f9ae0', '#b0dcf8'],
+  [18, '#4a5aa8', '#f49058'],
+  [19, '#2a2a68', '#c05870'],
+  [20.5, '#0c1030', '#1e2654'],
+  [24, '#070b24', '#141c44'],
+];
+export const SO_SUN_COLOR = '#fff0a0';
+export const SO_SUN_EDGE_COLOR = '#f8c860';
+export const SO_MOON_COLOR = '#e8ecf8';
+export const SO_STAR_COLOR = '#f4f4ff';
+export const SO_CLOUD_COLOR = '#ffffff';
+/** Darkness over the office through the day: [hour, alpha]. */
+export const SO_DARK_KEYS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0.45],
+  [5, 0.45],
+  [6.5, 0.25],
+  [7.75, 0],
+  [17.25, 0],
+  [18.75, 0.25],
+  [20.5, 0.45],
+  [24, 0.45],
+];
+/** A warm wash at sunrise and sunset: [hour, alpha]. */
+export const SO_GLOW_KEYS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [5.75, 0],
+  [6.75, 0.14],
+  [7.75, 0],
+  [17, 0],
+  [18.25, 0.16],
+  [19.5, 0],
+  [24, 0],
+];
+export const SO_NIGHT_RGB = '10, 14, 42';
+export const SO_GLOW_RGB = '255, 140, 70';
+/** Light sources: furniture type -> [x, y] in sprite px, radius in tiles, strength 0..1, glow rgb. */
+export const SO_LIGHTS: Readonly<
+  Record<string, readonly [number, number, number, number, string]>
+> = {
+  SO_FLOOR_LAMP: [8, 7, 3.4, 0.95, '255, 210, 120'],
+  SO_ARCADE: [8, 10, 1.9, 0.75, '190, 120, 255'],
+  SO_TV: [16, 11, 2.4, 0.8, '120, 180, 255'],
+  SO_VENDING: [7, 12, 1.8, 0.75, '230, 240, 255'],
+  SO_AQUARIUM: [16, 12, 2.2, 0.8, '110, 200, 255'],
+  SO_WINDOW: [16, 16, 1.6, 0.35, '160, 180, 255'],
+  SO_SCONCE: [8, 13, 2.4, 0.9, '255, 205, 130'],
+  SO_ENTRANCE: [16, 18, 1.8, 0.55, '255, 220, 160'],
+  SO_BIG_TV: [24, 10, 3, 0.85, '120, 180, 255'],
+  SO_FOUNTAIN: [16, 18, 2.2, 0.7, '140, 210, 255'],
+  SO_RECEPTION_DESK: [48, 24, 3.6, 0.8, '255, 214, 140'],
+  SO_HEAD_DESK_TOP: [13, 9, 2.2, 0.75, '255, 220, 140'],
+  SO_JUKEBOX: [8, 10, 2.2, 0.85, '255, 120, 200'],
+  SO_PINBALL: [8, 6, 1.8, 0.75, '190, 120, 255'],
+  SO_NEON_SIGN: [16, 14, 2.6, 0.9, '255, 90, 180'],
+  SO_FIREPLACE: [24, 32, 4.4, 1, '255, 150, 70'],
+  SO_COFFEE_BAR: [24, 8, 2.4, 0.7, '255, 214, 150'],
+  SO_SCULPTURE: [8, 10, 1.4, 0.5, '255, 214, 120'],
+};
+/** The tall walls' windows at night: moonlight through each pane, the lit corridor through frosted glass. */
+export const SO_FACADE_WINDOW_LIGHT: readonly [number, number, string] = [
+  1.8,
+  0.4,
+  '160, 180, 255',
+];
+export const SO_FACADE_FROST_LIGHT: readonly [number, number, string] = [2, 0.6, '255, 214, 150'];
+/** The reception's feature wall at night: a wall light either side ([x from the end, y], radius, strength, rgb). */
+export const SO_LOBBY_WALL_LIGHT: readonly [number, number, number, number, string] = [
+  16,
+  28,
+  2.6,
+  0.9,
+  '255, 205, 130',
+];
+/** ... and the strip light along the top of its moss wall: [y, radius, strength, rgb], in the middle. */
+export const SO_LOBBY_STRIP_LIGHT: readonly [number, number, number, string] = [
+  22,
+  3.2,
+  0.7,
+  '255, 225, 160',
+];
+/** How much of the night's dark is lifted off a window's glass (the sky stays readable). */
+export const SO_GLASS_CLEAR = 0.8;
+/** A PC that is on (an agent at work) lights its desk. */
+export const SO_PC_LIGHT: readonly [number, number, number, number, string] = [
+  8,
+  8,
+  1.8,
+  0.8,
+  '150, 230, 255',
+];
+/** Light map resolution (cells per tile) — blurred up, so light pools are soft. */
+export const SO_LIGHT_CELLS_PER_TILE = 4;
+/** Furniture drawn flat on the floor (characters stand on it, in front of it). */
+export const SO_FLAT_FURNITURE: ReadonlySet<string> = new Set(['SO_TREADMILL', 'SO_YOGA_MAT']);
+export const SO_BALL_COLOR = '#ffffff';
+export const SO_SHADOW_COLOR = '#000000';
+/** Colour strings for the canvas (session-office day and night): rgb from parts, rgba from an 'r, g, b' triple. */
+export const soRgb = (r: number, g: number, b: number): string => `rgb(${r}, ${g}, ${b})`;
+export const soRgba = (rgb: string, a: number): string => `rgba(${rgb}, ${a.toFixed(3)})`;
+export const SO_BLACK_RGB = '0, 0, 0';

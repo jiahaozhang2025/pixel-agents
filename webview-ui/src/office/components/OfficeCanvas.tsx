@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef } from 'react';
 import {
   CAMERA_FOLLOW_LERP,
   CAMERA_FOLLOW_SNAP_THRESHOLD,
+  KEY_PAN_DIRECTIONS,
+  KEY_PAN_FAST_FACTOR,
+  KEY_PAN_SPEED_PX_PER_SEC,
   OFFICE_CANVAS_TEST_ID,
   PAN_MARGIN_FRACTION,
   ZOOM_MAX,
@@ -10,6 +13,7 @@ import {
   ZOOM_SCROLL_THRESHOLD,
 } from '../../constants.js';
 import { unlockAudio } from '../../notificationSound.js';
+import { isTypingInTerminal } from '../../terminal/terminalDom.js';
 import { transport } from '../../transport/index.js';
 import { furnitureAt } from '../editor/editorActions.js';
 import { buildEditorRenderState } from '../editor/editorRenderState.js';
@@ -26,6 +30,24 @@ import { renderFrame } from '../engine/renderer.js';
 import { EditTool, TILE_SIZE } from '../types.js';
 import { computeNormalModeCursor } from './officeCanvasCursor.js';
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
+
+/** The pan key an event names (letters in lower case, so Shift+W is still W), or null. */
+function panKeyOf(e: KeyboardEvent): string | null {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  return k in KEY_PAN_DIRECTIONS ? k : null;
+}
+
+/** Keys typed into a field (or the terminal) are not pan keys. */
+function typingIn(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  return (
+    el.isContentEditable ||
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement ||
+    isTypingInTerminal(el)
+  );
+}
 
 /**
  * Cursor for a furniture drag that has started moving: 'copy' — the platform's
@@ -117,6 +139,40 @@ export function OfficeCanvas({
     [officeState, zoom],
   );
 
+  // Keyboard pan: the pan keys held down (moved by in the loop's update), Shift for faster
+  const panKeysRef = useRef(new Set<string>());
+  const panFastRef = useRef(false);
+  const clampPanRef = useRef(clampPan);
+  useEffect(() => {
+    clampPanRef.current = clampPan;
+  }, [clampPan]);
+  useEffect(() => {
+    const keys = panKeysRef.current;
+    const onDown = (e: KeyboardEvent) => {
+      panFastRef.current = e.shiftKey;
+      const k = panKeyOf(e);
+      if (!k || e.ctrlKey || e.metaKey || e.altKey || typingIn(document.activeElement)) return;
+      e.preventDefault(); // the arrow keys would scroll the page
+      if (!keys.has(k)) officeState.breakCameraFollow();
+      keys.add(k);
+    };
+    const onUp = (e: KeyboardEvent) => {
+      panFastRef.current = e.shiftKey;
+      const k = panKeyOf(e);
+      if (k) keys.delete(k);
+    };
+    const onBlur = () => keys.clear();
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+      keys.clear();
+    };
+  }, [officeState]);
+
   // Resize canvas backing store to device pixels (no DPR transform on ctx)
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -145,6 +201,28 @@ export function OfficeCanvas({
     const stop = startGameLoop(canvas, {
       update: (dt) => {
         officeState.update(dt);
+        // keyboard pan: the view moves the way the held keys point (two at once go diagonally)
+        let kx = 0;
+        let ky = 0;
+        for (const k of panKeysRef.current) {
+          const d = KEY_PAN_DIRECTIONS[k];
+          if (d) {
+            kx += d[0];
+            ky += d[1];
+          }
+        }
+        if (kx || ky) {
+          const step =
+            (KEY_PAN_SPEED_PX_PER_SEC *
+              (window.devicePixelRatio || 1) *
+              (panFastRef.current ? KEY_PAN_FAST_FACTOR : 1) *
+              dt) /
+            Math.hypot(kx, ky);
+          panRef.current = clampPanRef.current(
+            panRef.current.x - kx * step,
+            panRef.current.y - ky * step,
+          );
+        }
       },
       render: (ctx) => {
         // Canvas dimensions are in device pixels
@@ -389,10 +467,11 @@ export function OfficeCanvas({
               canvas.style.cursor = 'pointer';
             } else if (
               (editorState.activeTool === EditTool.FURNITURE_PICK ||
-                editorState.activeTool === EditTool.COLOR_PICK) &&
+                editorState.activeTool === EditTool.COLOR_PICK ||
+                editorState.activeTool === EditTool.SAMPLE) &&
               tile
             ) {
-              // Copy modes (type or colour): pointer over furniture, crosshair elsewhere
+              // Copy modes (type or colour) and Sample: pointer over furniture, crosshair elsewhere
               const hit = furnitureAt(officeState.getLayout(), tile.col, tile.row);
               canvas.style.cursor = hit ? 'pointer' : 'crosshair';
             } else if (

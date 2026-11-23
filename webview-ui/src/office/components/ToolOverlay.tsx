@@ -19,6 +19,13 @@ import {
   OVERLAY_BUBBLE_Z_INDEX,
   OVERLAY_LABEL_SELECTED_Z_INDEX,
   OVERLAY_LABEL_Z_INDEX,
+  SO_ASK_BELL_TYPE,
+  SO_ASK_BELL_Z_INDEX,
+  SO_ASK_RECEPTION,
+  SO_CHAT_BUBBLE_BG,
+  SO_CHAT_BUBBLE_INK,
+  SO_LABEL_MAX_CHARS,
+  SO_REVIEW_DOT_COLOR,
   TEAM_LEAD_COLOR,
   TEAM_ROLE_COLOR,
   TOOL_OVERLAY_VERTICAL_OFFSET,
@@ -26,10 +33,26 @@ import {
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
 import type { OfficeState } from '../engine/officeState.js';
 import { overlayProjection } from '../projection.js';
+import { soActive, type SoAgent, soAgent, soReplies, soThinking } from '../sessionOffice.js';
 import { getCachedSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } from '../sprites/spriteData.js';
 import type { ToolActivity } from '../types.js';
-import { CharacterState } from '../types.js';
+import { CharacterState, TILE_SIZE } from '../types.js';
+import { SessionCard } from './SessionCard.js';
+
+/** A label line cut to fit (the full text is in the hover card). */
+function cut(text: string, max = SO_LABEL_MAX_CHARS): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** The label of a session-office character: what it is doing, in general terms. */
+function soLabel(so: SoAgent, lifeLabel: string | null): string {
+  if (so.state === 'working')
+    return lifeLabel?.startsWith('Talking to') ? lifeLabel : so.summary || 'Working';
+  if (so.state === 'needsYou') return 'Needs you';
+  // off work: the session's status (the hover card says what it does on its break), unless talking to someone
+  return lifeLabel?.startsWith('Talking to') ? lifeLabel : so.summary;
+}
 
 // Both turn-end states show the green checkmark bubble. A finished turn (Stop)
 // shows ONLY the checkmark (the label falls through to its normal idle text);
@@ -48,6 +71,10 @@ interface ToolOverlayProps {
   panRef: React.RefObject<{ x: number; y: number }>;
   onCloseAgent: (id: number) => void;
   alwaysShowOverlay: boolean;
+  /** session-office: open the Ask box for a character (its directoryName) or the reception. */
+  onAsk?: (target: string) => void;
+  /** session-office: show the bell on the reception counter as a button (not while editing the layout). */
+  showAskBell?: boolean;
 }
 
 /** Derive a short human-readable activity string from tools/status */
@@ -121,16 +148,25 @@ export function ToolOverlay({
   panRef,
   onCloseAgent,
   alwaysShowOverlay,
+  onAsk,
+  showAskBell = false,
 }: ToolOverlayProps) {
-  const [, setTick] = useState(0);
+  // re-rendered every frame; the frame's clock (render itself stays pure)
+  const [clock, setClock] = useState({ perf: 0, wall: 0 });
   useEffect(() => {
     let rafId = 0;
     const tick = () => {
-      setTick((n) => n + 1);
+      setClock({ perf: performance.now(), wall: Date.now() });
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    // a frame drawn by hand (__sessionOfficeFrame) while the page is hidden
+    const onFrame = () => setClock({ perf: performance.now(), wall: Date.now() });
+    window.addEventListener('session-office-frame', onFrame);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('session-office-frame', onFrame);
+    };
   }, []);
 
   const el = containerRef.current;
@@ -151,8 +187,40 @@ export function ToolOverlay({
   // All character IDs
   const allIds = [...agents, ...subagentCharacters.map((s) => s.id)];
 
+  // session-office: the bell on the reception counter, a button that opens the Ask box for the reception
+  const bell =
+    showAskBell && onAsk && soActive()
+      ? officeState.getLayout().furniture.find((f) => f.type === SO_ASK_BELL_TYPE)
+      : undefined;
+  const bellNode = bell ? (
+    <button
+      key="ask-bell"
+      className="absolute -translate-x-1/2 pixel-panel flex items-center gap-4 px-6 py-1 cursor-pointer whitespace-nowrap hover:bg-btn-hover"
+      style={{
+        left: project.toScreenX(bell.col * TILE_SIZE + TILE_SIZE / 2),
+        // in front of the counter (the bell stands on it), clear of the receptionist behind it
+        top: project.toScreenY((bell.row + 2) * TILE_SIZE + 2),
+        zIndex: SO_ASK_BELL_Z_INDEX,
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAsk!(SO_ASK_RECEPTION);
+      }}
+      onMouseDown={(e) => e.stopPropagation()}
+      title="Leave the reception a message: it answers from what every session has done, without disturbing them"
+      data-testid="ask-bell"
+    >
+      <span
+        className="w-6 h-6 rounded-full shrink-0 pixel-pulse"
+        style={{ background: 'var(--color-status-permission)' }}
+      />
+      <span className="text-sm leading-none">Ask the reception</span>
+    </button>
+  ) : null;
+
   return (
     <>
+      {bellNode}
       {allIds.map((id) => {
         const ch = officeState.characters.get(id);
         if (!ch) return null;
@@ -166,15 +234,24 @@ export function ToolOverlay({
         // character regardless of label visibility. Mirrors the geometry the
         // canvas renderer used. The idle "Waiting for input" state speaks
         // through its label, not a bubble.
+        const so = isSub ? undefined : soAgent(ch.directoryName);
+        // needs-you dots only where no label says it already (they would cover the name)
+        const needsYou =
+          so?.state === 'needsYou' && !alwaysShowOverlay && !isSelected && !isHovered;
         let bubbleNode = null;
-        if (ch.bubbleType && !(ch.bubbleType === 'waiting' && ch.waitingAwaitingInput)) {
+        if (
+          (ch.bubbleType && !(ch.bubbleType === 'waiting' && ch.waitingAwaitingInput)) ||
+          needsYou
+        ) {
           const cachedBubble = getCachedSprite(
-            ch.bubbleType === 'permission' ? BUBBLE_PERMISSION_SPRITE : BUBBLE_WAITING_SPRITE,
+            ch.bubbleType === 'permission' || needsYou
+              ? BUBBLE_PERMISSION_SPRITE
+              : BUBBLE_WAITING_SPRITE,
             zoom,
           );
           const bubbleSittingOff = ch.state === CharacterState.TYPE ? BUBBLE_SITTING_OFFSET_PX : 0;
           const alpha =
-            ch.bubbleType === 'waiting' && ch.bubbleTimer < BUBBLE_FADE_DURATION_SEC
+            !needsYou && ch.bubbleType === 'waiting' && ch.bubbleTimer < BUBBLE_FADE_DURATION_SEC
               ? ch.bubbleTimer / BUBBLE_FADE_DURATION_SEC
               : 1;
           bubbleNode = (
@@ -197,6 +274,48 @@ export function ToolOverlay({
           );
         }
 
+        // A speech bubble while chatting (a visit, a break with company), or while an answer for it is worked out
+        let chatNode = null;
+        if ((ch.chatTimer ?? 0) > 0 || (!isSub && soThinking(ch.directoryName))) {
+          const sitOff = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
+          const lit = 1 + (Math.floor(clock.perf / 280) % 3);
+          const dot = Math.max(3, Math.round(zoom * 1.5));
+          chatNode = (
+            <div
+              className="absolute pointer-events-none flex items-center"
+              style={{
+                left: project.toScreenX(ch.x + 6),
+                top: project.toScreenY(ch.y + sitOff - 21),
+                zIndex: OVERLAY_BUBBLE_Z_INDEX,
+                background: SO_CHAT_BUBBLE_BG,
+                border: `2px solid ${SO_CHAT_BUBBLE_INK}`,
+                padding: `${dot}px ${dot + 1}px`,
+                gap: dot,
+              }}
+              data-testid="chat-bubble"
+            >
+              {[1, 2, 3].map((k) => (
+                <span
+                  key={k}
+                  style={{
+                    width: dot,
+                    height: dot,
+                    background: SO_CHAT_BUBBLE_INK,
+                    opacity: k <= lit ? 1 : 0.2,
+                  }}
+                />
+              ))}
+            </div>
+          );
+        }
+        if (chatNode)
+          bubbleNode = (
+            <>
+              {bubbleNode}
+              {chatNode}
+            </>
+          );
+
         // Only show the label for hovered or selected agents (unless
         // always-show is on) — the bubble renders regardless.
         if (!alwaysShowOverlay && !isSelected && !isHovered) {
@@ -215,7 +334,7 @@ export function ToolOverlay({
         // panel back. When always-show is off, the early return above already
         // keeps the panel hidden for idle agents.
         const isDone = ch.bubbleType === 'waiting' && !ch.waitingAwaitingInput;
-        if (isDone && !isSelected && !isHovered) {
+        if (isDone && !isSelected && !isHovered && !so) {
           return (
             <Fragment key={id}>
               {bubbleNode}
@@ -233,7 +352,9 @@ export function ToolOverlay({
         const hasWaitingBubble = ch.bubbleType === 'waiting';
         const subHasPermission = isSub && ch.bubbleType === 'permission';
         let activityText: string;
-        if (hasWaitingBubble && ch.waitingAwaitingInput) {
+        if (so) {
+          activityText = cut(soLabel(so, officeState.life.labelOf(ch)));
+        } else if (hasWaitingBubble && ch.waitingAwaitingInput) {
           // Idle, waiting on the user -> dedicated label. A finished turn (Stop)
           // shows only the checkmark and falls through to the normal idle text.
           activityText = WAITING_INPUT_ACTIVITY_TEXT;
@@ -247,7 +368,9 @@ export function ToolOverlay({
             const rows = sub ? subagentTools[sub.parentAgentId]?.[sub.parentToolId] : undefined;
             const activeRow =
               isSelected && rows ? [...rows].reverse().find((t) => !t.done) : undefined;
-            activityText = activeRow?.status ?? (sub?.label || 'Subtask');
+            activityText = cut(
+              activeRow?.status ?? (sub?.label ? `Helper: ${sub.label}` : 'Helper'),
+            );
           }
         } else {
           activityText = getActivityText(
@@ -267,7 +390,11 @@ export function ToolOverlay({
         const hasWaiting = ch.bubbleType === 'waiting';
 
         let dotColor: string | null = null;
-        if (hasPermission || hasWaiting) {
+        if (so) {
+          if (so.state === 'working') dotColor = 'var(--color-status-active)';
+          else if (so.state === 'needsYou') dotColor = 'var(--color-status-permission)';
+          else if (so.state === 'review') dotColor = SO_REVIEW_DOT_COLOR;
+        } else if (hasPermission || hasWaiting) {
           dotColor = 'var(--color-status-permission)';
         } else if (isActive && hasActiveTools) {
           dotColor = 'var(--color-status-active)';
@@ -283,9 +410,32 @@ export function ToolOverlay({
         const contextRatio = ch.contextTokens / ch.maxContextTokens;
         const showContextGauge = !isSub && ch.contextTokens > 0;
 
+        // the session card: a preview while hovered, kept open (scrollable) while selected
+        const card =
+          so && (isHovered || isSelected) ? (
+            <SessionCard
+              ch={ch}
+              so={so}
+              replies={soReplies(ch.directoryName)}
+              pinned={isSelected}
+              onAsk={onAsk && ch.directoryName ? () => onAsk(ch.directoryName!) : undefined}
+              onClose={() => {
+                officeState.selectedAgentId = null;
+                officeState.cameraFollowId = null;
+              }}
+              anchorX={screenX}
+              anchorY={screenY}
+              boundsW={el.clientWidth}
+              boundsH={el.clientHeight}
+              contextPct={ch.contextTokens > 0 ? Math.round(contextRatio * 100) : null}
+              now={clock.wall}
+            />
+          ) : null;
+
         return (
           <Fragment key={id}>
             {bubbleNode}
+            {card}
             <div
               className="absolute flex flex-col items-center -translate-x-1/2"
               style={{
@@ -301,7 +451,7 @@ export function ToolOverlay({
               <div className="flex items-center border-border px-8 pt-2 pb-4 gap-5 pixel-panel whitespace-nowrap max-w-2xs">
                 {dotColor && (
                   <span
-                    className={`w-6 h-6 rounded-full shrink-0 ${isActive && !hasPermission && !hasWaiting ? 'pixel-pulse' : ''}`}
+                    className={`w-6 h-6 rounded-full shrink-0 ${(so ? so.state === 'working' : isActive && !hasPermission && !hasWaiting) ? 'pixel-pulse' : ''}`}
                     style={{ background: dotColor }}
                   />
                 )}
@@ -333,6 +483,20 @@ export function ToolOverlay({
                     </span>
                   )}
                 </div>
+                {isSelected && !isSub && so && onAsk && ch.directoryName && (
+                  <Button
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAsk(ch.directoryName!);
+                    }}
+                    title={`Ask about ${ch.directoryName}, or hand it a question`}
+                    className="ml-4 shrink-0 leading-none"
+                    data-testid="ask-agent"
+                  >
+                    Ask
+                  </Button>
+                )}
                 {isSelected && !isSub && (
                   <Button
                     variant="ghost"

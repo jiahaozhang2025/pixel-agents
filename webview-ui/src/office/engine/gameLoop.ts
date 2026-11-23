@@ -29,6 +29,18 @@ export function startGameLoop(canvas: HTMLCanvasElement, callbacks: GameLoopCall
 
   rafId = requestAnimationFrame(frame);
 
+  // session-office branch, for checking the office while its page is hidden (no frames then):
+  // __sessionOfficeFrame(30) runs 30 s of the office and draws it
+  (globalThis as { __sessionOfficeFrame?: (sec?: number) => void }).__sessionOfficeFrame = (
+    sec = 0,
+  ) => {
+    for (let t = 0; t < sec; t += 0.05) callbacks.update(0.05);
+    callbacks.update(0);
+    ctx.imageSmoothingEnabled = false;
+    callbacks.render(ctx);
+    globalThis.dispatchEvent?.(new Event('session-office-frame'));
+  };
+
   return () => {
     stopped = true;
     cancelAnimationFrame(rafId);

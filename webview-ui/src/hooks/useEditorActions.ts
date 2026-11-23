@@ -9,6 +9,12 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from '../constants.js';
+import {
+  addToCollection,
+  collectionKey,
+  removeFromCollection,
+  sampleAt,
+} from '../office/editor/collection.js';
 import type { ExpandDirection } from '../office/editor/editorActions.js';
 import {
   addArea,
@@ -38,6 +44,7 @@ import type { EditorState } from '../office/editor/editorState.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { getRotatedType, getToggledType } from '../office/layout/furnitureCatalog.js';
 import type {
+  CollectionItem,
   EditTool as EditToolType,
   OfficeLayout,
   PlacedPet,
@@ -96,6 +103,9 @@ interface EditorActions extends Omit<FurnitureColorActions, 'pickColorAt'> {
   handleRemoveArea: (label: string) => void;
   handleRenameArea: (oldLabel: string, newLabel: string) => void;
   handleAreaColorChange: (label: string, color: string) => void;
+  /** session-office branch: place or paint a Collection entry as it is; drop one from the Collection. */
+  handleCollectionUse: (item: CollectionItem) => void;
+  handleCollectionRemove: (index: number) => void;
 }
 
 /** Default integer zoom (device pixels per sprite pixel) for a fresh session.
@@ -375,12 +385,15 @@ export function useEditorActions(
     [editorState, getOfficeState, commitLayout, bumpTick],
   );
 
+  // session-office branch: the picked set is the one every wall of the office is drawn from (layout.wallSet)
   const handleWallSetChange = useCallback(
     (setIndex: number) => {
       editorState.selectedWallSet = setIndex;
+      const layout = getOfficeState().getLayout();
+      if ((layout.wallSet ?? 0) !== setIndex) applyEdit({ ...layout, wallSet: setIndex });
       setEditorTick((n) => n + 1);
     },
-    [editorState],
+    [editorState, getOfficeState, applyEdit],
   );
 
   const handleFurnitureTypeChange = useCallback(
@@ -666,6 +679,16 @@ export function useEditorActions(
         case EditTool.COLOR_PICK:
           colorActions.pickColorAt(col, row);
           return;
+        case EditTool.SAMPLE: {
+          // Into the Collection (first in it), and stay armed for the next one.
+          const item = sampleAt(layout, col, row);
+          if (!item) return;
+          editorState.collectionPick = collectionKey(item);
+          const next = addToCollection(layout, item);
+          if (next !== layout) applyEdit(next);
+          else bumpTick();
+          return;
+        }
         case EditTool.EYEDROPPER: {
           const idx = row * layout.cols + col;
           const tile = layout.tiles[idx];
@@ -747,6 +770,60 @@ export function useEditorActions(
     [getOfficeState, editorState, applyEdit, applyStrokeEdit],
   );
 
+  /**
+   * session-office branch: take up a Collection entry — a piece to place in its colour, a floor or carpet to paint
+   * with, or a wall colour to build walls in — leaving the Collection open on it.
+   */
+  const handleCollectionUse = useCallback(
+    (item: CollectionItem) => {
+      editorState.clearSelection();
+      editorState.clearGhost();
+      editorState.clearDrag();
+      editorState.endStroke();
+      editorState.collectionPick = collectionKey(item);
+      switch (item.kind) {
+        case 'furniture':
+          editorState.placing = { type: item.type, color: item.color ? { ...item.color } : null };
+          editorState.activeTool = EditTool.FURNITURE_PLACE;
+          break;
+        case 'floor':
+          editorState.selectedTileType = item.tile;
+          if (item.color) editorState.floorColor = { ...item.color };
+          editorState.activeTool = EditTool.TILE_PAINT;
+          break;
+        case 'wall':
+          if (item.color) editorState.wallColor = { ...item.color };
+          editorState.activeTool = EditTool.WALL_PAINT;
+          break;
+        case 'carpet': {
+          editorState.carpetVariant = item.variant;
+          setCarpetVariantState(item.variant);
+          if (item.color) {
+            editorState.carpetColor = { ...item.color };
+            setCarpetColorState(editorState.carpetColor);
+          }
+          if (item.accentColor) {
+            editorState.carpetAccentColor = { ...item.accentColor };
+            setCarpetAccentColorState(editorState.carpetAccentColor);
+          }
+          editorState.activeTool = EditTool.CARPET_PAINT;
+          break;
+        }
+      }
+      bumpTick();
+    },
+    [editorState, bumpTick],
+  );
+
+  const handleCollectionRemove = useCallback(
+    (index: number) => {
+      const layout = getOfficeState().getLayout();
+      const next = removeFromCollection(layout, index);
+      if (next !== layout) applyEdit(next);
+    },
+    [getOfficeState, applyEdit],
+  );
+
   return {
     isEditMode,
     editorTick,
@@ -793,5 +870,7 @@ export function useEditorActions(
     handleRemoveArea,
     handleRenameArea,
     handleAreaColorChange,
+    handleCollectionUse,
+    handleCollectionRemove,
   };
 }

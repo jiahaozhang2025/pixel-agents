@@ -39,6 +39,8 @@ import {
   SELECTED_OUTLINE_ALPHA,
   SELECTION_DASH_PATTERN,
   SELECTION_HIGHLIGHT_COLOR,
+  SO_BALL_COLOR,
+  SO_SHADOW_COLOR,
   VOID_TILE_DASH_PATTERN,
   VOID_TILE_OUTLINE_COLOR,
 } from '../../constants.js';
@@ -65,7 +67,9 @@ import type {
 import { CharacterState, TILE_SIZE, TileType } from '../types.js';
 import { getWallInstances, hasWallSprites, wallColorToHex } from '../wallTiles.js';
 import { getCharacterSprite } from './characters.js';
+import { drawWindowSky, officeHour, renderLighting, windowGlass } from './daylight.js';
 import { renderMatrixEffect } from './matrixEffect.js';
+import { lifeEffects } from './officeLife.js';
 import { getPetSpriteData } from './petEntity.js';
 
 // ── Settings ────────────────────────────────────────────────────
@@ -351,6 +355,7 @@ export function renderScene(
   selectedAgentId: number | null,
   hoveredAgentId: number | null,
   pets: Pet[] = [],
+  sky?: { hour: number; officeW: number; timeSec: number },
 ): void {
   const drawables: ZDrawable[] = [];
 
@@ -359,7 +364,17 @@ export function renderScene(
     const cached = getCachedSprite(f.sprite, zoom);
     const fx = offsetX + f.x * zoom;
     const fy = offsetY + f.y * zoom;
-    if (f.mirrored) {
+    const glass = sky ? windowGlass(f.type) : null;
+    if (glass && sky) {
+      // the sky and the view first: the window's glass is transparent (session-office branch)
+      drawables.push({
+        zY: f.zY,
+        draw: (c) => {
+          drawWindowSky(c, fx, fy, zoom, f.x, sky.officeW, sky.hour, sky.timeSec, glass);
+          c.drawImage(cached, fx, fy);
+        },
+      });
+    } else if (f.mirrored) {
       drawables.push({
         zY: f.zY,
         draw: (c) => {
@@ -389,7 +404,9 @@ export function renderScene(
     const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
     // Anchor at bottom-center of character — round to integer device pixels
     const drawX = Math.round(offsetX + ch.x * zoom - cached.width / 2);
-    const drawY = Math.round(offsetY + (ch.y + sittingOffset) * zoom - cached.height);
+    const drawY = Math.round(
+      offsetY + (ch.y + sittingOffset + (ch.bobPx ?? 0)) * zoom - cached.height,
+    );
 
     // Sort characters by bottom of their tile (not center) so they render
     // in front of same-row furniture (e.g. chairs) but behind furniture
@@ -472,6 +489,26 @@ export function renderScene(
       zY: petZY,
       draw: (c) => {
         c.drawImage(cached, drawX, drawY);
+      },
+    });
+  }
+
+  // ── Office life effects (session-office branch): the ping-pong ball ──
+  for (const e of lifeEffects) {
+    const bx = Math.round(offsetX + e.x * zoom);
+    const by = Math.round(offsetY + (e.y - e.lift) * zoom);
+    const sy = Math.round(offsetY + e.y * zoom);
+    drawables.push({
+      zY: e.y + TILE_SIZE,
+      draw: (c) => {
+        c.save();
+        c.globalAlpha = 0.35;
+        c.fillStyle = SO_SHADOW_COLOR;
+        c.fillRect(bx - zoom, sy, zoom * 2, zoom);
+        c.globalAlpha = 1;
+        c.fillStyle = SO_BALL_COLOR;
+        c.fillRect(bx - zoom, by - zoom, zoom * 2, zoom * 2);
+        c.restore();
       },
     });
   }
@@ -916,6 +953,7 @@ export function renderFrame(
   // Draw walls + furniture + characters (z-sorted)
   const selectedId = selection?.selectedAgentId ?? null;
   const hoveredId = selection?.hoveredAgentId ?? null;
+  const hour = officeHour();
   renderScene(
     ctx,
     allFurniture,
@@ -926,7 +964,11 @@ export function renderFrame(
     selectedId,
     hoveredId,
     pets ?? [],
+    { hour, officeW: cols * TILE_SIZE, timeSec: performance.now() / 1000 },
   );
+
+  // Day and night: the office darkens after dusk, its lights shine (session-office branch)
+  renderLighting(ctx, offsetX, offsetY, zoom, tileMap, furniture, hour);
 
   // Character speech bubbles render in ToolOverlay (DOM, above the labels).
   // Pet heart bubbles (canvas overlay pass)

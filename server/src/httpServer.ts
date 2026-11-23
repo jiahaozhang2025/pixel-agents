@@ -1,8 +1,12 @@
 import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
+import * as crypto from 'crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
@@ -14,7 +18,13 @@ import type {
 import { handleClientMessage } from './clientMessageHandler.js';
 import {
   HOOK_API_PREFIX,
+  LAYOUT_FILE_DIR,
   MAX_HOOK_BODY_SIZE,
+  SESSION_OFFICE_ANSWERS_FILE,
+  SESSION_OFFICE_ASK_TEXT_MAX,
+  SESSION_OFFICE_ASK_TO_MAX,
+  SESSION_OFFICE_ASKS_FILE,
+  SESSION_OFFICE_FILE,
   WS_CLOSE_FORBIDDEN_ORIGIN,
   WS_CLOSE_UNAUTHORIZED,
 } from './constants.js';
@@ -107,6 +117,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   const allowedHostnames = privilegedHostnames(host, options.allowedHosts ?? []);
 
   registerHealthRoute(app);
+  registerSessionOfficeRoute(app, allowedHostnames);
+  if (!options.embedded) registerSessionOfficeAskRoute(app, allowedHostnames, options.token);
   registerHookRoute(app, options);
   registerWebSocketRoute(app, options, allowedHostnames);
   registerTerminalRoutes(app, {
@@ -132,6 +144,113 @@ function registerHealthRoute(app: FastifyInstance): void {
     uptime: Math.floor((Date.now() - startTime) / 1000),
     pid: process.pid,
   }));
+}
+
+// ── Session Office extras ─────────────────────────────────────
+
+/**
+ * session-office (the bridge that shows Claude desktop sessions here) writes
+ * per-character extras — live state, a short label, the hover card, messages
+ * between sessions — to ~/.pixel-agents/session-office.json; the office page
+ * polls them here. Same-origin only and under a loopback or allowed Host (the
+ * global CORS policy is lifted for these routes): the file names the user's
+ * sessions, which no other page may read. Not request-logged (polled).
+ * /api/session-office/answers serves each session's latest replies
+ * (session-office-answers.json) the same way, for the reading box.
+ */
+function registerSessionOfficeRoute(app: FastifyInstance, allowed: ReadonlySet<string>): void {
+  const dir = path.join(os.homedir(), LAYOUT_FILE_DIR);
+  serveSessionOfficeFile(app, allowed, '/api/session-office', path.join(dir, SESSION_OFFICE_FILE));
+  serveSessionOfficeFile(
+    app,
+    allowed,
+    '/api/session-office/answers',
+    path.join(dir, SESSION_OFFICE_ANSWERS_FILE),
+  );
+}
+
+function serveSessionOfficeFile(
+  app: FastifyInstance,
+  allowed: ReadonlySet<string>,
+  route: string,
+  file: string,
+): void {
+  app.get(route, { logLevel: 'warn' }, async (request, reply) => {
+    const host = String(request.headers.host ?? '');
+    const hostname = host
+      .replace(/:\d+$/, '')
+      .replace(/^\[|\]$/g, '')
+      .toLowerCase();
+    const origin = request.headers.origin;
+    const loopback = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+    if (
+      (!loopback && !allowed.has(hostname)) ||
+      (origin && origin.replace(/^https?:\/\//, '') !== host)
+    ) {
+      return reply.code(403).send({ error: 'forbidden' });
+    }
+    reply.removeHeader('access-control-allow-origin');
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const text = await fs.promises.readFile(file, 'utf8');
+      return reply.type('application/json; charset=utf-8').send(text);
+    } catch {
+      return reply.code(204).send();
+    }
+  });
+}
+
+/**
+ * A question typed in the office (its Ask box, or the bell on the reception
+ * counter), for session-office to answer: appended as one JSON line to
+ * ~/.pixel-agents/session-office-asks.jsonl, which session-office takes each
+ * second. Answering runs Claude on the user's account, so it is PRIVILEGED:
+ * the page must carry the server token (`?token=`, the same verdict as the
+ * WebSocket's), same-origin and under an allowed Host. Standalone only.
+ */
+function registerSessionOfficeAskRoute(
+  app: FastifyInstance,
+  allowed: ReadonlySet<string>,
+  token: string,
+): void {
+  const file = path.join(os.homedir(), LAYOUT_FILE_DIR, SESSION_OFFICE_ASKS_FILE);
+  app.post<{ Body: { to?: unknown; text?: unknown; mode?: unknown } }>(
+    '/api/session-office/ask',
+    async (request, reply) => {
+      const host = String(request.headers.host ?? '');
+      const origin = request.headers.origin;
+      if (
+        standaloneHandshakeVerdict(request.url, request.headers.host, token, allowed) !==
+          'privileged' ||
+        (origin && origin.replace(/^https?:\/\//, '') !== host)
+      ) {
+        return reply.code(403).send({ error: 'forbidden' });
+      }
+      reply.removeHeader('access-control-allow-origin');
+      const { to, text, mode } = request.body ?? {};
+      if (
+        typeof to !== 'string' ||
+        !to ||
+        to.length > SESSION_OFFICE_ASK_TO_MAX ||
+        typeof text !== 'string' ||
+        !text.trim() ||
+        text.length > SESSION_OFFICE_ASK_TEXT_MAX
+      ) {
+        return reply.code(400).send({ error: 'a question needs to (who it is for) and text' });
+      }
+      const id = crypto.randomBytes(4).toString('hex');
+      const line = JSON.stringify({
+        id,
+        at: Date.now(),
+        to,
+        text: text.trim(),
+        mode: mode === 'handover' ? 'handover' : 'look',
+      });
+      await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      await fs.promises.appendFile(file, `${line}\n`, 'utf8');
+      return reply.send({ ok: true, id });
+    },
+  );
 }
 
 // ── Hook Events ────────────────────────────────────────────────

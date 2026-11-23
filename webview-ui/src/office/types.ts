@@ -66,6 +66,8 @@ export interface FurnitureInstance {
   zY: number;
   /** Render-time horizontal flip flag (for mirrored side variants) */
   mirrored?: boolean;
+  /** Furniture type (after auto-state), for windows and lights (session-office branch). */
+  type?: string;
 }
 
 export interface ToolActivity {
@@ -89,6 +91,8 @@ export const EditTool = {
   AREA_PAINT: 'area_paint',
   /** Colour-only eyedropper: takes a placed item's colour, leaves its type alone. */
   COLOR_PICK: 'color_pick',
+  /** session-office branch: adds whatever is clicked (a piece, a carpet, a floor, a wall) to the layout's Collection. */
+  SAMPLE: 'sample',
 } as const;
 export type EditTool = (typeof EditTool)[keyof typeof EditTool];
 
@@ -165,7 +169,22 @@ export interface OfficeLayout {
   areas?: AreaDefinition[];
   /** Per-tile Area label, parallel to tiles array. null = no area assignment. */
   areaTiles?: Array<string | null>;
+  /** session-office branch: the editor's Collection, kept with the layout (see CollectionItem). */
+  collection?: CollectionItem[];
+  /** session-office branch: which wall set (assets/walls/wall_N.png) every wall is drawn from; 0 when absent. */
+  wallSet?: number;
 }
+
+/**
+ * session-office branch: one entry of the layout editor's Collection: a piece of furniture, a floor, a carpet or a wall
+ * colour exactly as it is used somewhere in the office (its colour included), ready to place or paint again. The
+ * office's own pieces start in it; the Sample tool adds anything clicked on the map.
+ */
+export type CollectionItem =
+  | { kind: 'furniture'; type: string; color?: ColorValue | null }
+  | { kind: 'floor'; tile: TileType; color?: ColorValue | null }
+  | { kind: 'carpet'; variant: number; color?: ColorValue | null; accentColor?: ColorValue | null }
+  | { kind: 'wall'; color?: ColorValue | null };
 
 export interface Character {
   id: number;
@@ -254,6 +273,20 @@ export interface Character {
   contextTokens: number;
   /** Window `contextTokens` is measured against. */
   maxContextTokens: number;
+
+  // -- Office life (session-office branch, see engine/officeLife.ts) --
+  /** A break, a visit, or waiting at the desk; while set, officeLife moves the character, not the FSM. */
+  life?: CharacterLife | null;
+  /** Render offset in sprite px (negative = up): lifting, running, squats. */
+  bobPx?: number;
+  /** Seconds left of a speech bubble (chatting). */
+  chatTimer?: number;
+  /** session-office: this character's walking pace, a fraction of WALK_SPEED_PX_PER_SEC (off work it strolls). */
+  walkScale?: number;
+  /** session-office: off work, seconds until it next does something (a stroll, a break, a sit at its desk). */
+  idlePause?: number;
+  /** session-office: sitting at its desk off work with its rest (seatTimer) set by officeLife. */
+  deskRest?: boolean;
 }
 
 export const PetState = { IDLE: 'idle', WALK: 'walk', FOLLOW: 'follow' } as const;
@@ -304,4 +337,50 @@ export interface PlacedPet {
   id: string;
   /** Index into the loaded pet sprite array. */
   petType: number;
+}
+
+// ── Office life (session-office branch) ─────────────────────────
+export type LifePose =
+  'sit' | 'sitType' | 'sitRead' | 'stand' | 'run' | 'lift' | 'stretch' | 'play';
+
+export interface LifeSpot {
+  key: string;
+  col: number;
+  row: number;
+  dir: Direction;
+  pose: LifePose;
+  label: string;
+  /** Spots of one pair activity share a group. */
+  group?: string;
+  /** Usable alone (else only as a pair), then with these pose/label/dir if given. */
+  solo: boolean;
+  soloPose?: LifePose;
+  soloLabel?: string;
+  soloDir?: Direction;
+  /** People talk while at it (sofa, water cooler, table). */
+  chatty?: boolean;
+  /** The tile is furniture (a chair): unblocked for whoever goes there. */
+  onFurniture: boolean;
+  weight: number;
+}
+
+export interface CharacterLife {
+  kind: 'break' | 'visit' | 'host' | 'deskWait';
+  phase: 'go' | 'do';
+  /** Seconds left in 'do'. Infinity = until something changes. */
+  timer: number;
+  label: string;
+  pose: LifePose;
+  dir: Direction;
+  spot?: LifeSpot;
+  partner?: number;
+  /** For a visit: the one visited. */
+  target?: number;
+  /** For a visit: the line over the one visited while they talk (default "Talking to <visitor>"). */
+  hostLabel?: string;
+  /** For a visit: a chat off work (walks at the idle pace), not a message between sessions. */
+  social?: boolean;
+  chatty?: boolean;
+  /** Countdown to the next chat line. */
+  chatClock?: number;
 }

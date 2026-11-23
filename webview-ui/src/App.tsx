@@ -29,6 +29,7 @@ import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
 import { useTerminalDrawer } from './hooks/useTerminalDrawer.js';
 import { MobileShell } from './mobile/MobileShell.js';
 import { useMobileShell } from './mobile/useMobileShell.js';
+import { AskPanel } from './office/components/AskPanel.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
@@ -38,11 +39,13 @@ import { exportLayoutToFile } from './office/layout/exportLayout.js';
 import { isRotatable } from './office/layout/furnitureCatalog.js';
 import { migrateLayoutColors } from './office/layout/layoutSerializer.js';
 import { overlayProjection } from './office/projection.js';
+import { soActive, soNames, startSessionOfficePolling } from './office/sessionOffice.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
 import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
 import { installTestHooks } from './testHooks.js';
 import { transport } from './transport/index.js';
+import { serverToken } from './transport/serverToken.js';
 
 // Game state lives outside React — updated imperatively by message handlers
 const officeStateRef = { current: null as OfficeState | null };
@@ -61,6 +64,11 @@ function getOfficeState(): OfficeState {
 }
 
 function App() {
+  // session-office's extras (live state, labels, hover cards, visits); a no-op without its bridge
+  useEffect(() => startSessionOfficePolling(), []);
+  // session-office's Ask box: who it is open for (a character's directoryName, or the reception), or closed
+  const [askTarget, setAskTarget] = useState<string | null>(null);
+
   // Browser runtime (dev or static dist): dispatch mock messages after the
   // useExtensionMessages listener has been registered.
   useEffect(() => {
@@ -532,7 +540,7 @@ function App() {
                   selectedFurnitureColor={selColor}
                   floorColor={editorState.floorColor}
                   wallColor={editorState.wallColor}
-                  selectedWallSet={editorState.selectedWallSet}
+                  selectedWallSet={officeState.getLayout().wallSet ?? 0}
                   onToolChange={editor.handleToolChange}
                   onTileTypeChange={editor.handleTileTypeChange}
                   onFloorColorChange={editor.handleFloorColorChange}
@@ -564,6 +572,10 @@ function App() {
                   onRenameArea={editor.handleRenameArea}
                   onAreaColorChange={editor.handleAreaColorChange}
                   onAreaMappingChange={handleAreaMappingChange}
+                  collection={officeState.getLayout().collection ?? []}
+                  collectionPick={editorState.collectionPick}
+                  onCollectionUse={editor.handleCollectionUse}
+                  onCollectionRemove={editor.handleCollectionRemove}
                 />
               );
             })()}
@@ -579,7 +591,18 @@ function App() {
             panRef={editor.panRef}
             onCloseAgent={handleCloseAgent}
             alwaysShowOverlay={alwaysShowOverlay}
+            onAsk={setAskTarget}
+            showAskBell={!editor.isEditMode}
           />
+          {askTarget && !editor.isEditMode && soActive() && (
+            <AskPanel
+              target={askTarget}
+              names={soNames()}
+              canAsk={!officeReadOnly && !!serverToken}
+              onTarget={setAskTarget}
+              onClose={() => setAskTarget(null)}
+            />
+          )}
         </>
       ) : (
         <DebugView

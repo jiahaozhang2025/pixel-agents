@@ -14,6 +14,10 @@
 }
 
 :root {
+  /* session-office's reading box: long text in a plain screen font */
+  --font-read: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-read-mono: Consolas, 'Cascadia Mono', Menlo, monospace;
+
   /* Core palette */
   --color-bg: #1e1e2e;
   --color-bg-dark: #181828;
@@ -340,6 +344,145 @@
       'opsz' 24;
     font-size: 1em;
     line-height: 1;
+  }
+
+  /* session-office's reading box: long replies, so a plain screen font
+     instead of the pixel one (the base layer's `* { font-pixel }` is beaten
+     here, as for .xterm). Its size is set on the box (the reader can change
+     it) and everything inside scales with it in em. */
+  .so-read,
+  .so-read *:not(.material-symbols-sharp) {
+    font-family: var(--font-read);
+  }
+  .so-read {
+    line-height: 1.45;
+  }
+  .so-read select,
+  .so-read textarea,
+  .so-read button {
+    font-size: inherit;
+  }
+  .so-read .so-small {
+    font-size: 0.86em;
+  }
+  /* a preview that runs on below the card: faded out at the bottom */
+  .so-fade {
+    mask-image: linear-gradient(to bottom, black calc(100% - 3em), transparent);
+  }
+  .so-read code,
+  .so-read pre {
+    font-family: var(--font-read-mono);
+  }
+
+  /* Markdown in a reply (Markdown.tsx) */
+  .so-md > :first-child {
+    margin-top: 0;
+  }
+  .so-md h1,
+  .so-md h2,
+  .so-md h3,
+  .so-md h4 {
+    margin: 0.9em 0 0.35em;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .so-md h1 {
+    font-size: 1.3em;
+  }
+  .so-md h2 {
+    font-size: 1.18em;
+  }
+  .so-md h3 {
+    font-size: 1.08em;
+  }
+  .so-md h4 {
+    font-size: 1em;
+  }
+  .so-md p {
+    margin: 0.5em 0;
+  }
+  .so-md ul,
+  .so-md ol {
+    margin: 0.4em 0;
+    padding-left: 1.4em;
+  }
+  .so-md ul {
+    list-style: disc;
+  }
+  .so-md ul ul {
+    list-style: circle;
+  }
+  .so-md ol {
+    list-style: decimal;
+  }
+  .so-md li {
+    margin: 0.2em 0;
+  }
+  .so-md li > ul,
+  .so-md li > ol,
+  .so-md li > p {
+    margin: 0.15em 0;
+  }
+  .so-md strong {
+    font-weight: 600;
+    color: var(--color-text);
+  }
+  .so-md em {
+    font-style: italic;
+  }
+  .so-md code {
+    font-size: 0.9em;
+    padding: 0 0.15em;
+    background: var(--color-bg-dark);
+    color: var(--color-accent-bright);
+  }
+  .so-md pre {
+    margin: 0.5em 0;
+    padding: 0.5em 0.7em;
+    overflow-x: auto;
+    background: var(--color-bg-dark);
+    border: 1px solid var(--color-border);
+  }
+  .so-md pre code {
+    padding: 0;
+    background: none;
+    color: var(--color-text);
+  }
+  .so-md blockquote {
+    margin: 0.5em 0;
+    padding-left: 0.7em;
+    border-left: 3px solid var(--color-border);
+    color: var(--color-text-muted);
+  }
+  .so-md hr {
+    margin: 0.8em 0;
+    border: 0;
+    border-top: 1px solid var(--color-border);
+  }
+  .so-md a,
+  .so-md .so-md-link {
+    color: var(--color-accent-bright);
+    text-decoration: underline;
+  }
+  .so-md-table {
+    margin: 0.5em 0;
+    overflow-x: auto;
+  }
+  .so-md table {
+    border-collapse: collapse;
+    font-size: 0.92em;
+  }
+  .so-md th,
+  .so-md td {
+    /* break long words only when they must: "anywhere" (the card's) would squeeze a column to a letter */
+    overflow-wrap: break-word;
+    padding: 0.2em 0.6em;
+    border: 1px solid var(--color-border);
+    vertical-align: top;
+  }
+  .so-md th {
+    font-weight: 600;
+    background: var(--color-btn-bg);
   }
 }
 

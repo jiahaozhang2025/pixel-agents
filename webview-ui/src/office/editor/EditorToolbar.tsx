@@ -29,9 +29,16 @@ import {
 } from '../sprites/carpetTiles.js';
 import { getPetName, getPetSprites } from '../sprites/petSpriteData.js';
 import { getCachedSprite } from '../sprites/spriteCache.js';
-import type { AreaDefinition, CarpetTile, SpriteData, TileType as TileTypeVal } from '../types.js';
+import type {
+  AreaDefinition,
+  CarpetTile,
+  CollectionItem,
+  SpriteData,
+  TileType as TileTypeVal,
+} from '../types.js';
 import { EditTool } from '../types.js';
 import { getWallSetCount, getWallSetPreviewSprite } from '../wallTiles.js';
+import { CollectionPanel } from './CollectionPanel.js';
 
 /** Synthetic category id used to show the carpet sub-panel inside the Furniture tab. */
 const CARPET_CATEGORY_ID = '__carpet__' as const;
@@ -83,6 +90,11 @@ interface EditorToolbarProps {
   onRenameArea: (oldLabel: string, newLabel: string) => void;
   onAreaColorChange: (label: string, color: string) => void;
   onAreaMappingChange: (directoryName: string, areaLabel: string, action: 'add' | 'remove') => void;
+  /** session-office branch: the layout's Collection, the entry last picked, and what to do with an entry. */
+  collection: CollectionItem[];
+  collectionPick: string | null;
+  onCollectionUse: (item: CollectionItem) => void;
+  onCollectionRemove: (index: number) => void;
 }
 
 const THUMB_ZOOM = 2;
@@ -129,12 +141,22 @@ export function EditorToolbar({
   onRenameArea,
   onAreaColorChange,
   onAreaMappingChange,
+  collection,
+  collectionPick,
+  onCollectionUse,
+  onCollectionRemove,
 }: EditorToolbarProps) {
   const [activeCategory, setActiveCategory] = useState<FurniturePanelCategory>('desks');
   const [showColor, setShowColor] = useState(false);
   const [showWallColor, setShowWallColor] = useState(false);
   const [showFurnitureColor, setShowFurnitureColor] = useState(false);
   const [showCarpetColor, setShowCarpetColor] = useState(false);
+  // session-office branch: the Collection tab stays open while its entries are placed or painted with
+  const [collectionOpen, setCollectionOpen] = useState(false);
+  const openTool = (tool: EditTool) => {
+    setCollectionOpen(false);
+    onToolChange(tool);
+  };
 
   // Build dynamic catalog from loaded assets
   useEffect(() => {
@@ -173,21 +195,24 @@ export function EditorToolbar({
 
   const thumbSize = 42; // 2x for items
 
-  const isFloorActive = activeTool === EditTool.TILE_PAINT || activeTool === EditTool.EYEDROPPER;
-  const isWallActive = activeTool === EditTool.WALL_PAINT;
-  const isEraseActive = activeTool === EditTool.ERASE;
+  const inCollection = collectionOpen || activeTool === EditTool.SAMPLE;
+  const isFloorActive =
+    !inCollection && (activeTool === EditTool.TILE_PAINT || activeTool === EditTool.EYEDROPPER);
+  const isWallActive = !inCollection && activeTool === EditTool.WALL_PAINT;
+  const isEraseActive = !inCollection && activeTool === EditTool.ERASE;
   const isCarpetActive =
-    activeTool === EditTool.CARPET_PAINT || activeTool === EditTool.CARPET_PICK;
-  const isAreasActive = activeTool === EditTool.AREA_PAINT;
+    !inCollection && (activeTool === EditTool.CARPET_PAINT || activeTool === EditTool.CARPET_PICK);
+  const isAreasActive = !inCollection && activeTool === EditTool.AREA_PAINT;
   // Furniture button stays "active" while editing carpets — they live inside this panel.
   const isFurnitureActive =
-    activeTool === EditTool.FURNITURE_PLACE ||
-    activeTool === EditTool.FURNITURE_PICK ||
-    // Colour eyedropper armed from the new-furniture sliders: this panel holds
-    // them, so it has to stay open while the user goes to click an item.
-    (activeTool === EditTool.COLOR_PICK && !selectedFurnitureUid) ||
-    isCarpetActive;
-  const isPetsActive = activeTool === EditTool.PETS;
+    !inCollection &&
+    (activeTool === EditTool.FURNITURE_PLACE ||
+      activeTool === EditTool.FURNITURE_PICK ||
+      // Colour eyedropper armed from the new-furniture sliders: this panel holds
+      // them, so it has to stay open while the user goes to click an item.
+      (activeTool === EditTool.COLOR_PICK && !selectedFurnitureUid) ||
+      isCarpetActive);
+  const isPetsActive = !inCollection && activeTool === EditTool.PETS;
   const isColorPicking = activeTool === EditTool.COLOR_PICK;
   const carpetVariantCount = getCarpetSetCount();
 
@@ -245,7 +270,7 @@ export function EditorToolbar({
         <Button
           variant={isFurnitureActive ? 'active' : 'default'}
           size="md"
-          onClick={() => onToolChange(EditTool.FURNITURE_PLACE)}
+          onClick={() => openTool(EditTool.FURNITURE_PLACE)}
           title="Place furniture"
         >
           Furniture
@@ -253,7 +278,7 @@ export function EditorToolbar({
         <Button
           variant={isFloorActive ? 'active' : 'default'}
           size="md"
-          onClick={() => onToolChange(EditTool.TILE_PAINT)}
+          onClick={() => openTool(EditTool.TILE_PAINT)}
           title="Paint floor tiles"
         >
           Floor
@@ -261,7 +286,7 @@ export function EditorToolbar({
         <Button
           variant={isWallActive ? 'active' : 'default'}
           size="md"
-          onClick={() => onToolChange(EditTool.WALL_PAINT)}
+          onClick={() => openTool(EditTool.WALL_PAINT)}
           title="Paint walls (click to toggle)"
         >
           Walls
@@ -269,7 +294,7 @@ export function EditorToolbar({
         <Button
           variant={isPetsActive ? 'active' : 'default'}
           size="md"
-          onClick={() => onToolChange(EditTool.PETS)}
+          onClick={() => openTool(EditTool.PETS)}
           title="Place pets"
         >
           Pets
@@ -278,7 +303,7 @@ export function EditorToolbar({
           <Button
             variant={isAreasActive ? 'active' : 'default'}
             size="md"
-            onClick={() => onToolChange(EditTool.AREA_PAINT)}
+            onClick={() => openTool(EditTool.AREA_PAINT)}
             title="Define folder-bound areas — agents spawn in their folder's area"
           >
             Areas
@@ -287,12 +312,35 @@ export function EditorToolbar({
         <Button
           variant={isEraseActive ? 'active' : 'default'}
           size="md"
-          onClick={() => onToolChange(EditTool.ERASE)}
+          onClick={() => openTool(EditTool.ERASE)}
           title="Erase tiles to void"
         >
           Erase
         </Button>
+        <Button
+          variant={inCollection ? 'active' : 'default'}
+          size="md"
+          onClick={() => {
+            setCollectionOpen(!inCollection);
+            onToolChange(EditTool.SELECT);
+          }}
+          title="Every piece, floor, carpet and wall colour of this office, ready to place or paint again; Sample adds anything you click"
+        >
+          Collection
+        </Button>
       </div>
+
+      {/* session-office branch: the Collection */}
+      {inCollection && (
+        <CollectionPanel
+          items={collection}
+          pick={collectionPick}
+          activeTool={activeTool}
+          onUse={onCollectionUse}
+          onRemove={onCollectionRemove}
+          onToolChange={onToolChange}
+        />
+      )}
 
       {/* Sub-panel: Floor tiles — stacked bottom-to-top via column-reverse */}
       {isFloorActive && (

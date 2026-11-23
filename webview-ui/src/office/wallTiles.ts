@@ -18,6 +18,19 @@ import { TILE_SIZE, TileType } from './types.js';
 /** Wall tile sets: each set has 16 sprites indexed by bitmask (0-15) */
 let wallSets: SpriteData[][] = [];
 
+/** session-office branch: the set the office's walls are drawn from (its layout's `wallSet`). */
+let activeSet = 0;
+
+/** session-office branch: draw the walls from this set from now on (the layout's choice). */
+export function setActiveWallSet(setIndex: number): void {
+  activeSet = setIndex;
+}
+
+/** session-office branch: the set the walls are drawn from now. */
+export function getActiveWallSet(): number {
+  return activeSet < wallSets.length ? activeSet : 0;
+}
+
 /** Set wall tile sets (called once when extension sends wallTilesLoaded) */
 export function setWallSprites(sets: SpriteData[][]): void {
   wallSets = sets;
@@ -120,14 +133,18 @@ export function getWallInstances(
       if (tileMap[r][c] !== TileType.WALL) continue;
       const colorIdx = r * layoutCols + c;
       const wallColor = tileColors?.[colorIdx];
+      const set = getActiveWallSet();
       const wallInfo = wallColor
-        ? getColorizedWallSprite(c, r, tileMap, wallColor)
-        : getWallSprite(c, r, tileMap);
+        ? getColorizedWallSprite(c, r, tileMap, wallColor, set)
+        : getWallSprite(c, r, tileMap, set);
       if (!wallInfo) continue;
+      // session-office branch: a building's outer front wall (open void below it) is drawn a tile lower, its face
+      // over the void, so that it does not hide the row of the floor in front of it
+      const front = r + 1 < tmRows && tileMap[r + 1][c] === TileType.VOID;
       instances.push({
         sprite: wallInfo.sprite,
         x: c * TILE_SIZE,
-        y: r * TILE_SIZE + wallInfo.offsetY,
+        y: r * TILE_SIZE + wallInfo.offsetY + (front ? TILE_SIZE : 0),
         zY: (r + 1) * TILE_SIZE,
       });
     }

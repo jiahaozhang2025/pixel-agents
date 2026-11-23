@@ -1,4 +1,5 @@
 import type { ColorValue } from '../../components/ui/types.js';
+import { SO_FLAT_FURNITURE } from '../../constants.js';
 import { getColorizedSprite } from '../colorize.js';
 import type {
   FurnitureInstance,
@@ -94,7 +95,10 @@ export function layoutToFurnitureInstances(furniture: PlacedFurniture[]): Furnit
       }
     }
 
-    instances.push({ sprite, x, y, zY, ...(mirrored ? { mirrored: true } : {}) });
+    // Floor-flat items (a treadmill, a yoga mat): whoever stands on them is drawn in front
+    if (SO_FLAT_FURNITURE.has(item.type)) zY = y + 1;
+
+    instances.push({ sprite, x, y, zY, type: item.type, ...(mirrored ? { mirrored: true } : {}) });
   }
   return instances;
 }
