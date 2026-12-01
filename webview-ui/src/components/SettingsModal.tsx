@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react';
 
+import { SO_CARD_THEME_LABELS, SO_CARD_THEMES, UI_FONTS } from '../constants.js';
+import { setUiFont, uiFont } from '../fontChoice.js';
 import { isSoundEnabled, setSoundEnabled } from '../notificationSound.js';
+import { soCardTheme, soSetCardTheme } from '../office/sessionOffice.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { transport } from '../transport/index.js';
 import { Button } from './ui/Button.js';
@@ -69,6 +72,8 @@ export function SettingsModal({
   onImportLayout,
 }: SettingsModalProps) {
   const [soundLocal, setSoundLocal] = useState(isSoundEnabled);
+  const [fontKey, setFontKey] = useState<string>(() => uiFont().key);
+  const [cardTheme, setCardTheme] = useState<string>(soCardTheme);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [assetDirDraft, setAssetDirDraft] = useState('');
 
@@ -179,6 +184,44 @@ export function SettingsModal({
           </Button>
         </div>
       ))}
+      {/* The interface font, for all of the page's text; kept in this browser. */}
+      <label className="flex items-center justify-between gap-8 py-4 px-10">
+        <span>Font</span>
+        <select
+          value={fontKey}
+          onChange={(e) => {
+            setUiFont(e.target.value);
+            setFontKey(e.target.value);
+          }}
+          className="py-2 px-4 bg-bg border-2 border-border rounded-none text-text"
+          data-testid="font-select"
+        >
+          {UI_FONTS.map((f) => (
+            <option key={f.key} value={f.key}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {/* the page's style: the cards over the people and everything else (toolbars, labels, menus, the background) */}
+      <label className="flex items-center justify-between gap-8 py-4 px-10">
+        <span>Style</span>
+        <select
+          value={cardTheme}
+          onChange={(e) => {
+            soSetCardTheme(e.target.value);
+            setCardTheme(e.target.value);
+          }}
+          className="py-2 px-4 bg-bg border-2 border-border rounded-none text-text"
+          data-testid="card-theme-select"
+        >
+          {SO_CARD_THEMES.map((t) => (
+            <option key={t} value={t}>
+              {SO_CARD_THEME_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </label>
       <Checkbox
         label="Sound Notifications"
         checked={soundLocal}

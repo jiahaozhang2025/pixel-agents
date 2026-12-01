@@ -1,45 +1,55 @@
 /**
- * The card for a session-office character: who it is and where it stands,
- * then what it said at the end of its latest turn (its summary: the text after
- * its last step, not the commentary between steps), drawn from its Markdown in
- * a plain screen font (`.so-read`).
+ * The card for a session-office character: its portrait, name and room, where
+ * it stands, then what it said at the end of its latest turn (its summary: the
+ * text after its last step, not the commentary between steps), drawn from its
+ * Markdown. Styled by `.so-card` in index.css, in the reader's card theme.
  *
  * - While the mouse is over the character the card is a preview: the reply's
  *   start, faded out at the bottom.
  * - While the character is selected (clicked) the card stays open: it scrolls,
- *   the replies before the latest unfold, Ask opens the Ask box on it, A- / A+
- *   change the text size, and × closes it (deselects the character).
+ *   and three tabs hold its latest reply (the replies before it unfold) and two
+ *   conversations with their own histories and type boxes: questions looked up
+ *   in its log, and questions handed over to the session itself. A- / A+
+ *   change the text size; ⤢ shows it large, centred over the dimmed office
+ *   (for long replies; remembered); ✕ (or Esc) closes it.
+ * - "Open in Claude" (or ChatGPT) opens the session itself in its app, for what
+ *   the card cannot show (figures, plots, the whole conversation).
  *
  * Before a session has ended a turn, its plan, last prompt and last steps show
  * instead. Placed beside the character, kept inside the office view.
  */
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
-import { Button } from '../../components/ui/Button.js';
 import {
-  SO_CARD_DONE_COLOR,
-  SO_CARD_GAP_PX,
+  SO_ASK_STARTERS_HANDOVER,
+  SO_ASK_STARTERS_SESSION,
   SO_CARD_MARGIN_PX,
   SO_CARD_MAX_RECENT,
-  SO_CARD_MUTED_COLOR,
-  SO_CARD_NEEDS_COLOR,
-  SO_CARD_NOW_COLOR,
   SO_CARD_PREVIEW_MAX_PX,
   SO_CARD_WIDTH_PX,
   SO_CARD_Z_INDEX,
-  SO_READ_FONT_MAX_PX,
-  SO_READ_FONT_MIN_PX,
+  SO_READER_WIDTH_PX,
   SO_REPLY_SHORT_CHARS,
-  SO_REVIEW_DOT_COLOR,
 } from '../../constants.js';
+import { readingScale } from '../../fontChoice.js';
 import {
   type SoAgent,
+  type SoAskMode,
+  soAsksFor,
+  soCardTheme,
+  soOpenUrl,
+  soReaderWide,
   soReadFontPx,
   type SoReply,
   type SoReplyAfter,
   soResizeReadFont,
+  soSetReaderWide,
 } from '../sessionOffice.js';
+import { ago } from '../timeAgo.js';
 import type { Character } from '../types.js';
+import { AskComposer, AskThread } from './AskParts.js';
+import { CardHeader } from './CardHeader.js';
+import { placeBeside } from './cardPlacement.js';
 import { Markdown } from './Markdown.js';
 
 function span(ms: number): string {
@@ -50,15 +60,6 @@ function span(ms: number): string {
   const h = Math.floor(m / 60);
   if (h < 48) return `${h} h ${m % 60} min`;
   return `${Math.floor(h / 24)} days`;
-}
-
-/** "just now", "12 min ago", "3 h ago", "2 d ago". */
-function ago(at: number, now: number): string {
-  const min = Math.floor((now - at) / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
-  return `${Math.floor(min / (24 * 60))} d ago`;
 }
 
 /** What started the turn a reply ends. */
@@ -79,31 +80,27 @@ function openByDefault(replies: SoReply[]): boolean[] {
   });
 }
 
-function stateLine(so: SoAgent, now: number): { text: string; color: string } {
+/** Where it stands, and its status dot's kind. */
+function stateLine(so: SoAgent, now: number): { text: string; dot: string } {
   const d = so.since ? span(now - so.since) : '';
   switch (so.state) {
     case 'working':
-      return { text: d ? `Working for ${d}` : 'Working', color: 'var(--color-status-active)' };
+      return { text: d ? `Working for ${d}` : 'Working', dot: 'is-busy' };
     case 'needsYou':
-      return { text: d ? `Needs you (waiting ${d})` : 'Needs you', color: SO_CARD_NEEDS_COLOR };
+      return { text: d ? `Needs you · waiting ${d}` : 'Needs you', dot: 'is-warn' };
     case 'review':
-      return {
-        text: d ? `Ready for review (${d} ago)` : 'Ready for review',
-        color: SO_REVIEW_DOT_COLOR,
-      };
+      return { text: d ? `Ready for review · ${d} ago` : 'Ready for review', dot: 'is-ok' };
     case 'done':
-      return { text: d ? `Done ${d} ago` : 'Done', color: SO_CARD_MUTED_COLOR };
+      return { text: d ? `Done ${d} ago` : 'Done', dot: '' };
     default:
-      return { text: 'Idle', color: SO_CARD_MUTED_COLOR };
+      return { text: 'Idle', dot: '' };
   }
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div style={{ marginTop: '0.6em' }}>
-      <div className="so-small" style={{ color: SO_CARD_MUTED_COLOR, letterSpacing: 1 }}>
-        {title.toUpperCase()}
-      </div>
+    <div>
+      <div className="so-section-title">{title}</div>
       <div>{children}</div>
     </div>
   );
@@ -126,8 +123,8 @@ interface SessionCardProps {
   now: number;
   /** Close a pinned card (deselect the character). */
   onClose: () => void;
-  /** Open the Ask box on this session (a pinned card covers the Ask button on its label). */
-  onAsk?: () => void;
+  /** Questions can be sent from this page (an open card has type boxes for them). */
+  canAsk?: boolean;
 }
 
 export function SessionCard({
@@ -142,23 +139,41 @@ export function SessionCard({
   contextPct,
   now,
   onClose,
-  onAsk,
+  canAsk = false,
 }: SessionCardProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<'reply' | SoAskMode>('reply');
   const [height, setHeight] = useState(260);
   const [flipped, setFlipped] = useState<ReadonlySet<number>>(new Set()); // replies whose open state was flipped
+  const [wideChoice, setWideChoice] = useState(soReaderWide);
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight;
     if (h && Math.abs(h - height) > 1) setHeight(h);
   });
   const m = SO_CARD_MARGIN_PX;
-  const w = Math.max(260, Math.min(SO_CARD_WIDTH_PX, boundsW - 2 * m));
-  let left = anchorX + SO_CARD_GAP_PX;
-  if (left + w > boundsW - m) left = anchorX - SO_CARD_GAP_PX - w;
-  left = Math.max(m, Math.min(left, boundsW - w - m));
+  // the large reading view: centred over the office, as tall as the view
+  const wide = pinned && wideChoice;
+  const toggleWide = () => {
+    soSetReaderWide(!wideChoice);
+    setWideChoice(!wideChoice);
+  };
+  const wideW = Math.min(SO_READER_WIDTH_PX, boundsW - 2 * m);
+  const place = wide
+    ? { left: Math.round((boundsW - wideW) / 2), top: m, width: wideW }
+    : placeBeside({
+        anchorX,
+        anchorY,
+        width: SO_CARD_WIDTH_PX,
+        height,
+        boundsW,
+        boundsH,
+      });
   const maxH = pinned ? boundsH - 2 * m : Math.min(boundsH - 2 * m, SO_CARD_PREVIEW_MAX_PX);
-  const top = Math.max(m, Math.min(anchorY - height / 2, boundsH - height - m));
+  const openUrl = soOpenUrl(so);
+  const appName = so.app ?? 'Claude';
   const fontPx = soReadFontPx();
+  const drawnPx = Math.round(fontPx * readingScale()); // the same size in whichever interface font
   const st = stateLine(so, now);
   const onBreak = ch.life && ch.life.kind !== 'deskWait' ? ch.life.label : '';
   const quiet = so.lastActivityAt ? span(now - so.lastActivityAt) : '';
@@ -167,195 +182,258 @@ export function SessionCard({
   const stop = (e: { stopPropagation: () => void }) => {
     if (pinned) e.stopPropagation();
   };
+  const name = ch.directoryName ?? '';
+  const asked = (mode: SoAskMode) => (name ? soAsksFor(name, mode) : []);
+  const busy = (mode: SoAskMode) =>
+    asked(mode).some((a) => a.status !== 'answered' && a.status !== 'failed');
+  const askTab = pinned && tab !== 'reply' ? tab : null;
+  const messageable = so.canMessage !== false; // a ChatGPT thread can be read, not sent messages
+  const tabButton = (key: 'reply' | SoAskMode, label: string, testId: string) => {
+    const n = key === 'reply' ? 0 : asked(key).length;
+    return (
+      <button
+        className={`so-tab${tab === key ? ' is-on' : ''}`}
+        onClick={() => setTab(key)}
+        role="tab"
+        aria-selected={tab === key}
+        data-testid={testId}
+      >
+        {label}
+        {n > 0 && (
+          <span className={`so-count${key !== 'reply' && busy(key) ? ' is-busy' : ''}`}>{n}</span>
+        )}
+      </button>
+    );
+  };
+  const style = {
+    left: place.left,
+    top: place.top,
+    width: place.width,
+    maxHeight: maxH,
+    height: wide ? maxH : undefined,
+    zIndex: SO_CARD_Z_INDEX,
+    pointerEvents: pinned ? 'auto' : 'none',
+    padding: wide ? '20px 28px 14px' : '14px 16px 12px',
+    whiteSpace: 'normal',
+    overflowWrap: 'anywhere',
+    fontSize: wide ? drawnPx + 1 : drawnPx,
+    '--so-room': so.roomColor ?? undefined,
+  } as CSSProperties;
 
   return (
-    <div
-      ref={ref}
-      className="so-read absolute pixel-panel flex flex-col"
-      style={{
-        left,
-        top,
-        width: w,
-        maxHeight: maxH,
-        zIndex: SO_CARD_Z_INDEX,
-        pointerEvents: pinned ? 'auto' : 'none',
-        padding: '10px 14px 10px',
-        whiteSpace: 'normal',
-        overflowWrap: 'anywhere',
-        fontSize: fontPx,
-      }}
-      data-testid="session-card"
-      data-pinned={pinned ? 'true' : 'false'}
-      onMouseDown={stop}
-      onWheel={stop}
-      onKeyDown={stop}
-    >
-      <div className="flex items-center gap-6">
+    <>
+      {wide && (
         <div
-          className="flex-1 min-w-0"
-          style={{ fontSize: '1.35em', fontWeight: 600, lineHeight: 1.15 }}
-        >
-          {ch.directoryName}
-        </div>
-        {pinned && (
-          <>
-            {onAsk && (
-              <Button
-                size="md"
-                className="px-8"
-                onClick={onAsk}
-                title="Ask about it, or hand it a question"
-              >
-                Ask
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="md"
-              className="px-6"
-              onClick={() => soResizeReadFont(-1)}
-              disabled={fontPx <= SO_READ_FONT_MIN_PX}
-              title="Smaller text"
-            >
-              A−
-            </Button>
-            <Button
-              variant="ghost"
-              size="md"
-              className="px-6"
-              onClick={() => soResizeReadFont(1)}
-              disabled={fontPx >= SO_READ_FONT_MAX_PX}
-              title="Larger text"
-            >
-              A+
-            </Button>
-            <Button variant="ghost" size="icon" onClick={onClose} title="Close">
-              ×
-            </Button>
-          </>
-        )}
-      </div>
-      {so.title && so.title !== ch.directoryName && (
-        <div className="so-small" style={{ color: SO_CARD_MUTED_COLOR }}>
-          {so.title}
-        </div>
+          className="so-reader-backdrop absolute inset-0"
+          style={{ zIndex: SO_CARD_Z_INDEX - 1 }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            toggleWide();
+          }}
+          onWheel={(e) => e.stopPropagation()}
+          title="Back to the small card"
+        />
       )}
-      <div className="so-small" style={{ color: SO_CARD_MUTED_COLOR }}>
-        {[so.room, so.where].filter(Boolean).join(' · ')}
-      </div>
-      <div style={{ marginTop: '0.4em', color: st.color }}>■ {st.text}</div>
-      {onBreak && <div className="so-small">On a break: {onBreak.toLowerCase()}</div>}
-      {so.state === 'working' && so.step && (
-        <div className="so-small" style={{ color: SO_CARD_NOW_COLOR }}>
-          Now: {so.step}
-        </div>
-      )}
-      {so.needs && (
-        <div className="so-small" style={{ color: SO_CARD_NEEDS_COLOR }}>
-          Needs from you: {so.needs}
-        </div>
-      )}
-
       <div
-        className={`min-h-0 ${pinned ? 'overflow-y-auto pr-6' : 'overflow-hidden so-fade'}`}
-        style={{
-          marginTop: '0.5em',
-          paddingTop: '0.5em',
-          borderTop: '1px solid var(--color-border)',
-        }}
-        data-testid="card-replies"
+        ref={ref}
+        className="so-read so-card absolute flex flex-col"
+        data-so-theme={soCardTheme()}
+        style={style}
+        data-testid="session-card"
+        data-pinned={pinned ? 'true' : 'false'}
+        data-wide={wide ? 'true' : 'false'}
+        onMouseDown={stop}
+        onWheel={stop}
+        onKeyDown={stop}
       >
-        {shown.length > 0 ? (
-          shown.map((r, i) => {
-            const open = !pinned || opens[i] !== flipped.has(r.at);
-            const after = afterLine(r.after);
-            const flip = () =>
-              setFlipped((s) => {
-                const next = new Set(s);
-                if (next.has(r.at)) next.delete(r.at);
-                else next.add(r.at);
-                return next;
-              });
-            return (
-              <div
-                key={r.at}
-                className="flex flex-col"
-                style={
-                  i > 0
-                    ? {
-                        marginTop: '0.6em',
-                        paddingTop: '0.5em',
-                        borderTop: '1px solid var(--color-border)',
-                      }
-                    : undefined
+        <CardHeader
+          name={name}
+          subtitle={so.title}
+          room={so.room}
+          chips={[so.app && so.app !== 'Claude' ? so.app : '', so.where].filter(Boolean)}
+          portrait={{ palette: ch.palette, hueShift: ch.hueShift }}
+          portraitPx={Math.round(drawnPx * 3)}
+          tools={
+            pinned
+              ? {
+                  fontPx,
+                  onResize: (step) => soResizeReadFont(step),
+                  onClose,
+                  wide,
+                  onWide: toggleWide,
                 }
-              >
-                <button
-                  className="flex items-baseline gap-6 text-left bg-transparent border-0 p-0 cursor-pointer text-text-muted hover:text-text"
-                  onClick={pinned ? flip : undefined}
-                  title={new Date(r.at).toLocaleString()}
-                >
-                  {pinned && <span className="so-small shrink-0">{open ? '▾' : '▸'}</span>}
-                  <span className="so-small shrink-0 text-text">
-                    {i === 0 ? 'Latest reply' : 'Earlier reply'}
-                  </span>
-                  <span className="so-small shrink-0">· {ago(r.at, now)}</span>
-                  {after && (
-                    <span className="so-small min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-                      · {after}
-                    </span>
-                  )}
-                </button>
-                {open && <Markdown text={r.text} />}
-              </div>
-            );
-          })
-        ) : (
-          <>
-            {so.plan.length > 0 && (
-              <Section title="Plan">
-                {so.plan.map((p, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      color:
-                        p.status === 'completed'
-                          ? SO_CARD_DONE_COLOR
-                          : p.status === 'in_progress'
-                            ? SO_CARD_NOW_COLOR
-                            : undefined,
-                    }}
-                  >
-                    {p.status === 'completed' ? '✓' : p.status === 'in_progress' ? '>' : '·'}{' '}
-                    {p.text}
-                  </div>
-                ))}
-              </Section>
-            )}
-            {so.note && <Section title="Where it stands">{so.note}</Section>}
-            {so.prompt && <Section title="Last asked">“{so.prompt}”</Section>}
-            {so.recent.length > 0 && (
-              <Section title="Last steps">
-                {so.recent.slice(0, SO_CARD_MAX_RECENT).map((r, i) => (
-                  <div key={i} className="so-small">
-                    {r}
-                  </div>
-                ))}
-              </Section>
-            )}
-          </>
-        )}
-      </div>
+              : null
+          }
+        />
+        <div className="so-status-row">
+          <span className="so-status">
+            <span className={`so-dot ${st.dot}`} />
+            {st.text}
+          </span>
+          {pinned && openUrl && (
+            <a
+              className="so-btn so-open"
+              href={openUrl}
+              title={`Open this session in the ${appName} app (figures, plots and the whole conversation are there). Double-click a person does the same.`}
+              data-testid="card-open-app"
+            >
+              Open in {appName} ↗
+            </a>
+          )}
+        </div>
+        {onBreak && <div className="so-line-now so-muted">On a break: {onBreak.toLowerCase()}</div>}
+        {so.state === 'working' && so.step && <div className="so-line-now">Now: {so.step}</div>}
+        {so.needs && <div className="so-line-needs">Needs from you: {so.needs}</div>}
 
-      <div className="so-small" style={{ color: SO_CARD_MUTED_COLOR, marginTop: '0.5em' }}>
-        {[
-          quiet ? `last activity ${quiet} ago` : '',
-          contextPct !== null ? `context ${contextPct}% full` : '',
-          !pinned && replies.length ? 'click to keep this open' : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')}
+        {pinned && (
+          <div className="so-tabs" role="tablist">
+            {tabButton('reply', 'Latest reply', 'card-reply-tab')}
+            {tabButton('look', 'Look it up', 'card-look-tab')}
+            {tabButton('handover', 'Hand it over', 'card-handover-tab')}
+          </div>
+        )}
+        <div
+          ref={bodyRef}
+          className={`min-h-0 ${pinned ? 'so-scroll overflow-y-auto pr-4' : 'overflow-hidden so-fade'}`}
+          style={
+            pinned
+              ? { marginTop: '0.8em' }
+              : {
+                  marginTop: '0.8em',
+                  paddingTop: '0.7em',
+                  borderTop: '1px solid var(--so-line)',
+                }
+          }
+          data-testid="card-replies"
+        >
+          {askTab === 'handover' && !messageable ? (
+            <div className="so-hint" data-testid="card-handover-unavailable">
+              {`${name} is a ${so.app ?? 'ChatGPT'} thread: the office can read it (Look it up) but cannot send it messages. Ask it in the ${so.app ?? 'ChatGPT'} app.`}
+            </div>
+          ) : askTab ? (
+            <>
+              <div className="so-hint" style={{ marginBottom: '0.7em' }}>
+                {askTab === 'look'
+                  ? `A reader answers from ${name}'s log and folder. ${name} is not disturbed.`
+                  : `Goes to ${name} itself, which works on it and answers here. This interrupts it, and ${name} has to be open in the Claude desktop app (or the reception or the manager, to pass it on).`}
+              </div>
+              <AskThread
+                key={askTab}
+                target={name}
+                mode={askTab}
+                now={now}
+                canAsk={canAsk}
+                scrollRef={bodyRef}
+                emptyText={
+                  askTab === 'look'
+                    ? `Nothing looked up about ${name} yet.`
+                    : `Nothing handed to ${name} yet.`
+                }
+              />
+            </>
+          ) : shown.length > 0 ? (
+            shown.map((r, i) => {
+              const open = !pinned || opens[i] !== flipped.has(r.at);
+              const after = afterLine(r.after);
+              const flip = () =>
+                setFlipped((s) => {
+                  const next = new Set(s);
+                  if (next.has(r.at)) next.delete(r.at);
+                  else next.add(r.at);
+                  return next;
+                });
+              return (
+                <div key={r.at} className="so-reply flex flex-col">
+                  <button
+                    className="so-reply-head"
+                    onClick={pinned ? flip : undefined}
+                    title={new Date(r.at).toLocaleString()}
+                  >
+                    {pinned && <span className="shrink-0">{open ? '▾' : '▸'}</span>}
+                    <span className="so-reply-label shrink-0">
+                      {i === 0 ? 'Latest reply' : 'Earlier reply'}
+                    </span>
+                    <span className="shrink-0">· {ago(r.at, now)}</span>
+                    {after && (
+                      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                        · {after}
+                      </span>
+                    )}
+                  </button>
+                  {open && (
+                    <div style={{ marginTop: '0.35em' }}>
+                      <Markdown text={r.text} />
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          ) : (
+            <>
+              {so.plan.length > 0 && (
+                <Section title="Plan">
+                  {so.plan.map((p, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        color:
+                          p.status === 'completed'
+                            ? 'var(--so-muted)'
+                            : p.status === 'in_progress'
+                              ? 'var(--so-busy)'
+                              : undefined,
+                      }}
+                    >
+                      {p.status === 'completed' ? '✓' : p.status === 'in_progress' ? '›' : '·'}{' '}
+                      {p.text}
+                    </div>
+                  ))}
+                </Section>
+              )}
+              {so.note && <Section title="Where it stands">{so.note}</Section>}
+              {so.prompt && <Section title="Last asked">“{so.prompt}”</Section>}
+              {so.recent.length > 0 && (
+                <Section title="Last steps">
+                  {so.recent.slice(0, SO_CARD_MAX_RECENT).map((r, i) => (
+                    <div key={i} className="so-small">
+                      {r}
+                    </div>
+                  ))}
+                </Section>
+              )}
+            </>
+          )}
+        </div>
+
+        {askTab && name && (askTab === 'look' || messageable) && (
+          <div style={{ marginTop: '0.7em' }}>
+            <AskComposer
+              key={askTab}
+              target={name}
+              mode={askTab}
+              canAsk={canAsk}
+              starters={
+                asked(askTab).length === 0
+                  ? askTab === 'look'
+                    ? SO_ASK_STARTERS_SESSION
+                    : SO_ASK_STARTERS_HANDOVER
+                  : undefined
+              }
+              autoFocus
+              onEscape={onClose}
+            />
+          </div>
+        )}
+        <div className="so-foot">
+          {[
+            quiet ? `last activity ${quiet} ago` : '',
+            contextPct !== null ? `context ${contextPct}% full` : '',
+            !pinned && replies.length ? 'click to keep this open' : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

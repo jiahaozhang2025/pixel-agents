@@ -14,8 +14,11 @@
 }
 
 :root {
-  /* session-office's reading box: long text in a plain screen font */
-  --font-read: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  /* The interface font (Settings > Font; fontChoice.ts sets both on the root element) and the factor the text sizes,
+     tuned for the pixel font, are drawn at in it. These are the defaults: the standard font. */
+  --font-ui: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-scale: 0.72;
+  /* code in session-office's cards */
   --font-read-mono: Consolas, 'Cascadia Mono', Menlo, monospace;
 
   /* Core palette */
@@ -60,18 +63,18 @@
 
   --font-pixel: 'FS Pixel Sans', sans-serif;
 
-  /* Text sizes (pixel-art scale, base = 22px) */
+  /* Text sizes (pixel-art scale, base = 22px), drawn at --font-scale in the interface font */
   --text-*: initial;
-  --text-2xs: 16px;
-  --text-xs: 18px;
-  --text-sm: 20px;
-  --text-base: 22px;
-  --text-lg: 26px;
-  --text-xl: 30px;
-  --text-2xl: 36px;
-  --text-3xl: 44px;
-  --text-4xl: 52px;
-  --text-5xl: 64px;
+  --text-2xs: calc(16px * var(--font-scale));
+  --text-xs: calc(18px * var(--font-scale));
+  --text-sm: calc(20px * var(--font-scale));
+  --text-base: calc(22px * var(--font-scale));
+  --text-lg: calc(26px * var(--font-scale));
+  --text-xl: calc(30px * var(--font-scale));
+  --text-2xl: calc(36px * var(--font-scale));
+  --text-3xl: calc(44px * var(--font-scale));
+  --text-4xl: calc(52px * var(--font-scale));
+  --text-5xl: calc(64px * var(--font-scale));
 
   /* Colors — reference :root vars so VS Code shows swatches */
   --color-bg: var(--color-bg);
@@ -101,7 +104,8 @@
   html,
   body,
   #root {
-    @apply m-0 w-full h-full overflow-hidden font-pixel text-base text-text;
+    @apply m-0 w-full h-full overflow-hidden text-base text-text;
+    font-family: var(--font-ui);
     /* Mobile Safari: 100% tracks the shifting URL-bar viewport; dvh follows
        the *dynamic* viewport so the card bar hugs the real bottom edge. */
     height: 100dvh;
@@ -114,7 +118,7 @@
   }
 
   * {
-    @apply font-pixel;
+    font-family: var(--font-ui);
   }
 }
 
@@ -180,7 +184,7 @@
 
   /* Terminal content must be monospace: Claude Code is a full-screen TUI, and a
      proportional face breaks its column alignment. The base layer's
-     `* { font-pixel }` applies FS Pixel Sans to every element -- including the
+     `* { font-family: var(--font-ui) }` applies the interface font to every element -- including the
      span xterm renders each cell into -- which overrides what xterm sets on its
      own container. Re-assert the mono stack here (components layer beats base,
      and `.xterm *` outranks `*`).
@@ -346,14 +350,8 @@
     line-height: 1;
   }
 
-  /* session-office's reading box: long replies, so a plain screen font
-     instead of the pixel one (the base layer's `* { font-pixel }` is beaten
-     here, as for .xterm). Its size is set on the box (the reader can change
-     it) and everything inside scales with it in em. */
-  .so-read,
-  .so-read *:not(.material-symbols-sharp) {
-    font-family: var(--font-read);
-  }
+  /* session-office's cards and Ask box: long replies, in the interface font. Their size is set on the box (the reader
+     can change it) and everything inside scales with it in em. */
   .so-read {
     line-height: 1.45;
   }
@@ -372,6 +370,546 @@
   .so-read code,
   .so-read pre {
     font-family: var(--font-read-mono);
+  }
+
+  /* session-office's cards (SessionCard, the reception's AskPanel and their conversations, AskParts): a softer,
+     warmer style than the app's panels, to sit in the wooden office. Every colour comes from the theme (data-so-theme:
+     parchment, walnut or slate), set on each card and on the page's root element, where it restyles everything else
+     too (the rules at the end of this file); --so-room is the person's room colour (its sign's). */
+  .so-card {
+    --so-radius: 12px;
+    background: var(--so-bg);
+    color: var(--so-fg);
+    border-radius: var(--so-radius);
+    box-shadow: var(--so-frame);
+  }
+  [data-so-theme='parchment'] {
+    --so-bg: #f5ead3;
+    --so-bg-2: #fbf4e4;
+    --so-bg-3: #eadab8;
+    --so-fg: #3b2a1c;
+    --so-muted: #8b7458;
+    --so-line: #ddc69c;
+    --so-accent: #b4532a;
+    --so-accent-fg: #fff7ea;
+    --so-you-bg: #e3cd9f;
+    --so-you-fg: #3b2a1c;
+    --so-code-bg: #ecdcbb;
+    --so-code-fg: #7a4426;
+    --so-scroll: #c9ad7e;
+    --so-ok: #4e8a3a;
+    --so-busy: #2f78b7;
+    --so-bad: #b6402c;
+    --so-warn: #b86f0e;
+    --so-radius: 10px;
+    --so-frame: 0 0 0 3px #8a5a37, 0 0 0 5px #4a2f1c, 0 10px 24px rgba(0, 0, 0, 0.45);
+    --so-frame-sm: 0 0 0 2px #8a5a37, 0 3px 8px rgba(0, 0, 0, 0.3);
+    --so-bg-deep: #eadab8;
+    --so-accent-2: #c9663a;
+    --so-backdrop: #4a3626;
+  }
+  [data-so-theme='walnut'] {
+    --so-bg: #2c221c;
+    --so-bg-2: #382b23;
+    --so-bg-3: #45362b;
+    --so-fg: #f2e7d3;
+    --so-muted: #b39d82;
+    --so-line: #514034;
+    --so-accent: #e0a63e;
+    --so-accent-fg: #2c221c;
+    --so-you-bg: #5c4229;
+    --so-you-fg: #fbefd9;
+    --so-code-bg: #1f1813;
+    --so-code-fg: #e6cfa4;
+    --so-scroll: #5e4a3a;
+    --so-ok: #8fc66d;
+    --so-busy: #71b4ea;
+    --so-bad: #e2735d;
+    --so-warn: #e8b04b;
+    --so-radius: 12px;
+    --so-frame: 0 0 0 2px #6e4c31, 0 0 0 4px #1d1510, 0 12px 28px rgba(0, 0, 0, 0.5);
+    --so-frame-sm: 0 0 0 1.5px #6e4c31, 0 3px 8px rgba(0, 0, 0, 0.45);
+    --so-bg-deep: #1f1813;
+    --so-accent-2: #f0bd5e;
+    --so-backdrop: #1a1411;
+  }
+  [data-so-theme='slate'] {
+    --so-bg: #23262d;
+    --so-bg-2: #2c3039;
+    --so-bg-3: #353a46;
+    --so-fg: #e9ecf1;
+    --so-muted: #9aa3b2;
+    --so-line: #3c424e;
+    --so-accent: #6cc5b0;
+    --so-accent-fg: #10211d;
+    --so-you-bg: #3d4654;
+    --so-you-fg: #eef1f6;
+    --so-code-bg: #1b1e24;
+    --so-code-fg: #bcd8cf;
+    --so-scroll: #4c5363;
+    --so-ok: #7fcf8f;
+    --so-busy: #79b8f2;
+    --so-bad: #ef7d6d;
+    --so-warn: #f0b85a;
+    --so-radius: 14px;
+    --so-frame: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5);
+    --so-frame-sm: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 10px rgba(0, 0, 0, 0.45);
+    --so-bg-deep: #1b1e24;
+    --so-accent-2: #8fd8c6;
+    --so-backdrop: #16181d;
+  }
+  .so-card .so-muted,
+  .so-card .so-hint,
+  .so-card .so-meta {
+    color: var(--so-muted);
+  }
+  .so-card .so-hint,
+  .so-card .so-meta {
+    font-size: 0.8em;
+  }
+
+  /* the head: a portrait, the name, what it is, its room */
+  .so-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75em;
+  }
+  .so-portrait {
+    flex: none;
+    width: 3.2em;
+    height: 3.2em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: var(--so-bg-3);
+    border: 2px solid var(--so-room, var(--so-line));
+    border-radius: calc(var(--so-radius) - 2px);
+  }
+  .so-portrait canvas {
+    image-rendering: pixelated;
+  }
+  .so-name {
+    font-size: 1.28em;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  .so-sub {
+    margin-top: 0.1em;
+    font-size: 0.86em;
+    color: var(--so-muted);
+  }
+  .so-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em;
+    margin-top: 0.35em;
+  }
+  .so-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    padding: 0.05em 0.65em;
+    font-size: 0.78em;
+    color: var(--so-fg);
+    background: var(--so-bg-3);
+    border-radius: 999px;
+  }
+  .so-chip-room::before {
+    content: '';
+    width: 0.6em;
+    height: 0.6em;
+    border-radius: 2px;
+    background: var(--so-room, var(--so-muted));
+  }
+  .so-tools {
+    display: flex;
+    flex: none;
+    gap: 0.1em;
+  }
+  .so-card .so-icon-btn {
+    padding: 0.15em 0.5em;
+    font-size: 0.92em;
+    color: var(--so-muted);
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .so-card .so-icon-btn:hover:not(:disabled) {
+    color: var(--so-fg);
+    background: var(--so-bg-3);
+  }
+  .so-card .so-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  /* where it stands: a pill with its status dot */
+  .so-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    margin-top: 0.7em;
+    padding: 0.2em 0.8em;
+    font-size: 0.86em;
+    font-weight: 600;
+    background: var(--so-bg-3);
+    border-radius: 999px;
+  }
+  .so-card .so-dot {
+    flex: none;
+    width: 0.6em;
+    height: 0.6em;
+    border-radius: 50%;
+    background: var(--so-muted);
+  }
+  .so-card .so-dot.is-ok {
+    background: var(--so-ok);
+  }
+  .so-card .so-dot.is-pending,
+  .so-card .so-dot.is-busy {
+    background: var(--so-busy);
+  }
+  .so-card .so-dot.is-failed,
+  .so-card .so-dot.is-bad {
+    background: var(--so-bad);
+  }
+  .so-card .so-dot.is-warn {
+    background: var(--so-warn);
+  }
+  .so-card .so-line-now {
+    margin-top: 0.35em;
+    font-size: 0.86em;
+    color: var(--so-busy);
+  }
+  .so-card .so-line-needs {
+    margin-top: 0.35em;
+    font-size: 0.86em;
+    color: var(--so-warn);
+  }
+
+  /* the tabs: a segmented control, the open one raised */
+  .so-tabs {
+    display: flex;
+    gap: 3px;
+    margin-top: 0.8em;
+    padding: 3px;
+    background: var(--so-bg-3);
+    border-radius: 999px;
+  }
+  .so-card .so-tab {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45em;
+    padding: 0.35em 0.6em;
+    font-size: 0.88em;
+    font-weight: 600;
+    color: var(--so-muted);
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .so-card .so-tab:hover {
+    color: var(--so-fg);
+  }
+  .so-card .so-tab.is-on {
+    color: var(--so-fg);
+    background: var(--so-bg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+  .so-card .so-count {
+    min-width: 1.5em;
+    padding: 0 0.45em;
+    font-size: 0.8em;
+    text-align: center;
+    color: var(--so-fg);
+    background: var(--so-line);
+    border-radius: 999px;
+  }
+  .so-card .so-count.is-busy {
+    color: #fff;
+    background: var(--so-busy);
+  }
+  .so-section-title {
+    margin-top: 0.7em;
+    font-size: 0.74em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--so-muted);
+  }
+  .so-foot {
+    margin-top: 0.7em;
+    padding-top: 0.5em;
+    font-size: 0.78em;
+    color: var(--so-muted);
+    border-top: 1px solid var(--so-line);
+  }
+  .so-card .so-reply-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45em;
+    width: 100%;
+    padding: 0;
+    font-size: 0.8em;
+    text-align: left;
+    color: var(--so-muted);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+  .so-card .so-reply-head:hover {
+    color: var(--so-fg);
+  }
+  .so-reply-head .so-reply-label {
+    font-weight: 700;
+    color: var(--so-fg);
+  }
+  .so-reply + .so-reply {
+    margin-top: 0.8em;
+    padding-top: 0.7em;
+    border-top: 1px solid var(--so-line);
+  }
+
+  /* a slim rounded scrollbar in the card's colours */
+  .so-scroll::-webkit-scrollbar {
+    width: 10px;
+  }
+  .so-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .so-scroll::-webkit-scrollbar-thumb {
+    background: var(--so-scroll);
+    background-clip: content-box;
+    border: 3px solid transparent;
+    border-radius: 999px;
+  }
+  .so-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--so-muted);
+    background-clip: content-box;
+  }
+
+  /* the conversation: your messages on the right, the replies on the left, as chat bubbles */
+  .so-chat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9em;
+    padding: 0.2em 0.2em 0.4em 0;
+  }
+  .so-turn {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3em;
+  }
+  .so-meta-you {
+    align-self: flex-end;
+  }
+  .so-msg {
+    padding: 0.5em 0.8em;
+    overflow-wrap: break-word;
+  }
+  .so-msg-you {
+    align-self: flex-end;
+    max-width: 85%;
+    white-space: pre-wrap;
+    color: var(--so-you-fg);
+    background: var(--so-you-bg);
+    border-radius: 14px 14px 4px 14px;
+  }
+  .so-msg-reply {
+    align-self: stretch;
+    background: var(--so-bg-2);
+    border: 1px solid var(--so-line);
+    border-radius: 14px 14px 14px 4px;
+  }
+  .so-msg-reply.is-failed {
+    border-color: var(--so-bad);
+  }
+  .so-msg-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45em;
+    margin-bottom: 0.3em;
+    font-size: 0.8em;
+    color: var(--so-muted);
+  }
+  .so-pending {
+    font-style: italic;
+    color: var(--so-muted);
+  }
+  .so-failed-text {
+    color: var(--so-bad);
+  }
+  .so-empty {
+    padding: 0.5em 0;
+  }
+  /* three dots blinking in turn: an answer being worked out */
+  .so-dots {
+    display: inline-flex;
+    gap: 0.2em;
+    margin-left: 0.35em;
+    vertical-align: middle;
+  }
+  .so-dots i {
+    width: 0.32em;
+    height: 0.32em;
+    border-radius: 50%;
+    background: currentColor;
+    animation: so-blink 1.2s infinite;
+  }
+  .so-dots i:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .so-dots i:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  @keyframes so-blink {
+    0%,
+    60%,
+    100% {
+      opacity: 0.25;
+    }
+    30% {
+      opacity: 1;
+    }
+  }
+  /* the card's own buttons: soft pills; the main one in the theme's accent */
+  .so-card .so-btn {
+    padding: 0.3em 0.95em;
+    font-size: 0.86em;
+    color: var(--so-fg);
+    background: var(--so-bg-2);
+    border: 1px solid var(--so-line);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .so-card .so-btn:hover:not(:disabled) {
+    border-color: var(--so-accent);
+  }
+  .so-card .so-btn-primary {
+    font-weight: 600;
+    color: var(--so-accent-fg);
+    background: var(--so-accent);
+    border-color: transparent;
+  }
+  .so-card .so-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .so-card .so-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  /* the type box: a rounded field, a soft ring in the accent while you type */
+  .so-composer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+    padding: 0.55em 0.75em;
+    background: var(--so-bg-2);
+    border: 1.5px solid var(--so-line);
+    border-radius: 14px;
+  }
+  .so-composer:focus-within {
+    border-color: var(--so-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--so-accent) 22%, transparent);
+  }
+  .so-composer textarea {
+    width: 100%;
+    resize: none;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--so-fg);
+    line-height: 1.45;
+  }
+  .so-composer textarea::placeholder {
+    color: var(--so-muted);
+  }
+  /* the reply's Markdown in the card's colours */
+  .so-card .so-md strong {
+    color: var(--so-fg);
+  }
+  .so-card .so-md code {
+    color: var(--so-code-fg);
+    background: var(--so-code-bg);
+    border-radius: 4px;
+  }
+  .so-card .so-md pre {
+    background: var(--so-code-bg);
+    border: 1px solid var(--so-line);
+    border-radius: 8px;
+  }
+  .so-card .so-md pre code {
+    color: var(--so-fg);
+    background: none;
+  }
+  .so-card .so-md blockquote {
+    color: var(--so-muted);
+    border-left-color: var(--so-line);
+  }
+  .so-card .so-md a,
+  .so-card .so-md .so-md-link {
+    color: var(--so-accent);
+  }
+  .so-card .so-md th,
+  .so-card .so-md td {
+    border-color: var(--so-line);
+  }
+  .so-card .so-md th {
+    background: var(--so-bg-3);
+  }
+  .so-card .so-md hr {
+    border-top-color: var(--so-line);
+  }
+  /* the reply read like the apps' own: roomier lines and paragraphs, clear headings, quiet code */
+  .so-card .so-md {
+    line-height: 1.6;
+  }
+  .so-card .so-md p {
+    margin: 0.6em 0;
+  }
+  .so-card .so-md li {
+    margin: 0.3em 0;
+  }
+  .so-card .so-md h1,
+  .so-card .so-md h2,
+  .so-card .so-md h3,
+  .so-card .so-md h4 {
+    margin: 1.1em 0 0.4em;
+    font-weight: 700;
+    color: var(--so-fg);
+  }
+  .so-card .so-md code {
+    padding: 0.05em 0.3em;
+    font-size: 0.86em;
+  }
+  /* the status pill and, on an open card, the button that opens the session in its app */
+  .so-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    margin-top: 0.7em;
+  }
+  .so-status-row .so-status {
+    margin-top: 0;
+  }
+  .so-card .so-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  /* the large reading view: the office dimmed behind it */
+  .so-reader-backdrop {
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(1.5px);
   }
 
   /* Markdown in a reply (Markdown.tsx) */
@@ -494,4 +1032,84 @@
   50% {
     opacity: 0.3;
   }
+}
+
+/* session-office: the cards' theme for the whole page (sessionOffice.ts puts data-so-theme on the root element; its
+   colours are set with the cards' above). The app's palette takes the theme's colours, and its square boxes, hard
+   shadows and plain buttons become the cards' rounded, framed panels and pill buttons. Unlayered, so that these win
+   over the components and utilities layers. */
+:root[data-so-theme] {
+  --color-bg: var(--so-bg);
+  --color-bg-dark: var(--so-bg-deep);
+  --color-bg-thumb: var(--so-scroll);
+  --color-border: var(--so-line);
+  --color-accent: var(--so-accent);
+  --color-accent-bright: var(--so-accent-2);
+  --color-text: var(--so-fg);
+  --color-text-muted: var(--so-muted);
+  --color-btn-bg: var(--so-bg-2);
+  --color-btn-hover: var(--so-bg-3);
+  --color-active-bg: var(--so-you-bg);
+  --color-danger: var(--so-bad);
+  --color-warning: var(--so-warn);
+  --color-status-permission: var(--so-warn);
+  --color-status-active: var(--so-busy);
+  --color-status-success: var(--so-ok);
+  --shadow-pixel: var(--so-frame-sm);
+  --so-radius-sm: calc(var(--so-radius) - 4px);
+}
+/* around the building */
+:root[data-so-theme] .so-backdrop {
+  background: var(--so-backdrop);
+}
+:root[data-so-theme] .rounded-none {
+  border-radius: var(--so-radius-sm);
+}
+/* panels (the toolbar, menus, Settings, notices): framed like a card */
+:root[data-so-theme] .pixel-panel {
+  border-color: transparent;
+  border-radius: var(--so-radius);
+  box-shadow: var(--so-frame);
+}
+/* small things (the labels over the people, the reception's bell): a lighter frame */
+:root[data-so-theme] .so-label {
+  border-radius: var(--so-radius-sm);
+  box-shadow: var(--so-frame-sm);
+}
+/* buttons: soft pills (round when they hold an icon); the main one in the accent */
+:root[data-so-theme] .ui-btn {
+  border-width: 1px;
+  border-radius: 999px;
+}
+:root[data-so-theme] .ui-btn-default {
+  border-color: var(--so-line);
+}
+:root[data-so-theme] .ui-btn-default:hover:not(:disabled) {
+  border-color: var(--so-accent);
+}
+:root[data-so-theme] .ui-btn-active {
+  color: var(--so-you-fg);
+  border-color: var(--so-accent);
+}
+:root[data-so-theme] .ui-btn-accent,
+:root[data-so-theme] .bg-accent.text-white,
+:root[data-so-theme] .bg-accent-bright.text-white {
+  color: var(--so-accent-fg);
+  font-weight: 600;
+}
+:root[data-so-theme] .ui-btn-ghost {
+  border-color: transparent;
+}
+:root[data-so-theme] .ui-check {
+  color: var(--so-accent-fg);
+  border-color: var(--so-muted);
+  border-radius: 4px;
+}
+/* the people down the right-hand edge: little framed cards, round status dots */
+:root[data-so-theme] .ui-agent-card {
+  border-radius: var(--so-radius-sm);
+  box-shadow: var(--so-frame-sm);
+}
+:root[data-so-theme] .ui-dot {
+  border-radius: 50%;
 }

@@ -50,9 +50,7 @@ export function Dropdown({ isOpen, children, className = '', fitViewport = false
       <div
         ref={panelRef}
         style={fitViewport ? { maxHeight } : undefined}
-        className={`bg-bg border-2 border-border rounded-none shadow-pixel p-4 ${
-          fitViewport ? 'flex flex-col' : ''
-        } ${className}`}
+        className={`pixel-panel p-4 ${fitViewport ? 'flex flex-col' : ''} ${className}`}
       >
         {children}
       </div>

@@ -38,6 +38,7 @@ import { getCachedSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } from '../sprites/spriteData.js';
 import type { ToolActivity } from '../types.js';
 import { CharacterState, TILE_SIZE } from '../types.js';
+import { AskPanel } from './AskPanel.js';
 import { SessionCard } from './SessionCard.js';
 
 /** A label line cut to fit (the full text is in the hover card). */
@@ -71,10 +72,15 @@ interface ToolOverlayProps {
   panRef: React.RefObject<{ x: number; y: number }>;
   onCloseAgent: (id: number) => void;
   alwaysShowOverlay: boolean;
-  /** session-office: open the Ask box for a character (its directoryName) or the reception. */
+  /** session-office: open the reception's card (the bell on its counter); a session's questions are on its card. */
   onAsk?: (target: string) => void;
   /** session-office: show the bell on the reception counter as a button (not while editing the layout). */
   showAskBell?: boolean;
+  /** session-office: the reception's box is open (a card beside the receptionist). */
+  receptionOpen?: boolean;
+  onCloseReception?: () => void;
+  /** session-office: questions can be sent from this page (it has the server token, and may edit). */
+  canAsk?: boolean;
 }
 
 /** Derive a short human-readable activity string from tools/status */
@@ -150,6 +156,9 @@ export function ToolOverlay({
   alwaysShowOverlay,
   onAsk,
   showAskBell = false,
+  receptionOpen = false,
+  onCloseReception,
+  canAsk = false,
 }: ToolOverlayProps) {
   // re-rendered every frame; the frame's clock (render itself stays pure)
   const [clock, setClock] = useState({ perf: 0, wall: 0 });
@@ -195,7 +204,7 @@ export function ToolOverlay({
   const bellNode = bell ? (
     <button
       key="ask-bell"
-      className="absolute -translate-x-1/2 pixel-panel flex items-center gap-4 px-6 py-1 cursor-pointer whitespace-nowrap hover:bg-btn-hover"
+      className="so-label absolute -translate-x-1/2 pixel-panel flex items-center gap-4 px-6 py-1 cursor-pointer whitespace-nowrap hover:bg-btn-hover"
       style={{
         left: project.toScreenX(bell.col * TILE_SIZE + TILE_SIZE / 2),
         // in front of the counter (the bell stands on it), clear of the receptionist behind it
@@ -218,9 +227,44 @@ export function ToolOverlay({
     </button>
   ) : null;
 
+  // session-office: the reception's box, a card beside the receptionist (or the bell, while no one sits there)
+  let receptionNode = null;
+  if (receptionOpen && soActive()) {
+    const desk = [...officeState.characters.values()].find(
+      (c) => !c.isSubagent && soAgent(c.directoryName)?.role === 'reception',
+    );
+    const at = desk
+      ? {
+          x: project.toScreenX(desk.x),
+          y: project.toScreenY(
+            desk.y +
+              (desk.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0) -
+              TOOL_OVERLAY_VERTICAL_OFFSET,
+          ),
+        }
+      : bell
+        ? {
+            x: project.toScreenX(bell.col * TILE_SIZE + TILE_SIZE / 2),
+            y: project.toScreenY(bell.row * TILE_SIZE),
+          }
+        : null;
+    if (at) {
+      receptionNode = (
+        <AskPanel
+          key="reception-card"
+          canAsk={canAsk}
+          portrait={desk ? { palette: desk.palette, hueShift: desk.hueShift } : null}
+          onClose={() => onCloseReception?.()}
+          anchor={{ ...at, boundsW: el.clientWidth, boundsH: el.clientHeight }}
+        />
+      );
+    }
+  }
+
   return (
     <>
       {bellNode}
+      {receptionNode}
       {allIds.map((id) => {
         const ch = officeState.characters.get(id);
         if (!ch) return null;
@@ -418,7 +462,7 @@ export function ToolOverlay({
               so={so}
               replies={soReplies(ch.directoryName)}
               pinned={isSelected}
-              onAsk={onAsk && ch.directoryName ? () => onAsk(ch.directoryName!) : undefined}
+              canAsk={canAsk}
               onClose={() => {
                 officeState.selectedAgentId = null;
                 officeState.cameraFollowId = null;
@@ -448,7 +492,7 @@ export function ToolOverlay({
               data-testid="agent-overlay"
               data-agent-id={id}
             >
-              <div className="flex items-center border-border px-8 pt-2 pb-4 gap-5 pixel-panel whitespace-nowrap max-w-2xs">
+              <div className="so-label flex items-center border-border px-8 pt-2 pb-4 gap-5 pixel-panel whitespace-nowrap max-w-2xs">
                 {dotColor && (
                   <span
                     className={`w-6 h-6 rounded-full shrink-0 ${(so ? so.state === 'working' : isActive && !hasPermission && !hasWaiting) ? 'pixel-pulse' : ''}`}
@@ -458,9 +502,9 @@ export function ToolOverlay({
                 <div className="flex flex-col gap-0 overflow-hidden">
                   {teamRoleLabel && (
                     <span
-                      className="overflow-hidden text-ellipsis block leading-none"
+                      className="overflow-hidden text-ellipsis block leading-[1.2]"
                       style={{
-                        fontSize: '18px',
+                        fontSize: 'calc(18px * var(--font-scale))',
                         color: ch.isTeamLead ? TEAM_LEAD_COLOR : TEAM_ROLE_COLOR,
                         fontWeight: ch.isTeamLead ? 'bold' : undefined,
                       }}
@@ -469,34 +513,22 @@ export function ToolOverlay({
                     </span>
                   )}
                   <span
-                    className="overflow-hidden text-ellipsis block leading-none"
+                    className="overflow-hidden text-ellipsis block leading-[1.2]"
                     style={{
-                      fontSize: isSub ? '20px' : '22px',
+                      fontSize: isSub
+                        ? 'calc(20px * var(--font-scale))'
+                        : 'calc(22px * var(--font-scale))',
                       fontStyle: isSub ? 'italic' : undefined,
                     }}
                   >
                     {activityText}
                   </span>
                   {ch.directoryName && (
-                    <span className="text-2xs leading-none overflow-hidden text-ellipsis block">
+                    <span className="text-2xs leading-[1.25] overflow-hidden text-ellipsis block">
                       {ch.directoryName}
                     </span>
                   )}
                 </div>
-                {isSelected && !isSub && so && onAsk && ch.directoryName && (
-                  <Button
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAsk(ch.directoryName!);
-                    }}
-                    title={`Ask about ${ch.directoryName}, or hand it a question`}
-                    className="ml-4 shrink-0 leading-none"
-                    data-testid="ask-agent"
-                  >
-                    Ask
-                  </Button>
-                )}
                 {isSelected && !isSub && (
                   <Button
                     variant="ghost"
