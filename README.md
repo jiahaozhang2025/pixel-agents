@@ -28,11 +28,15 @@
 > sessions as this office. Branch `core` (this one) holds the Pixel Agents changes on their own; `main` adds Session
 > Office itself in `session-office/`.
 >
-> - **Session cards**: hover over a character for its card with the session's latest reply (Markdown, in a plain
->   screen font); click to keep it open. An **Ask** box and a bell on the reception counter send questions to
->   session-office (`/api/session-office/*` routes on the standalone server).
+> - **Session cards**: hover over a character for its card with the session's latest reply (Markdown); click to
+>   keep it open, with tabs to ask about it, a large reading view, and **Open in Claude** (or ChatGPT), which opens the
+>   session in its desktop app (a double-click on the character does the same). A bell on the reception counter opens
+>   the reception's box. Questions go to session-office (`/api/session-office/*` routes on the standalone server).
 > - **Office life**: characters take breaks, chat at each other's desks, stroll and visit; daylight and a campus view
->   through the windows, lights at night.
+>   through the windows, lights at night, a desk lamp lit at each occupied desk.
+> - **Font and style**: Settings > Font picks the font for all of the page's text (standard by default, or the pixel
+>   font, Verdana, a serif, a monospace font); the text sizes are scaled to match. Settings > Style (walnut,
+>   parchment, slate) gives the whole page (toolbar, labels, menus, background) the cards' rounded, framed look.
 > - **Editor and look**: wooden floor patterns and a wooden wall set (`layout.wallSet`), a **Collection** tab with a
 >   **Sample** tool, layouts up to 130 x 80 tiles, panning with the arrow keys or WASD.
 >

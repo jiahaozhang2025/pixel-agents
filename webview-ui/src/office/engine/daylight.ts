@@ -69,13 +69,16 @@ import {
   SO_CAMPUS_WALK_MIN_SPEED,
   SO_CAMPUS_WALKERS_PER_100PX,
   SO_CLOUD_COLOR,
+  SO_DARK_FULL,
   SO_DARK_KEYS,
+  SO_DESK_LAMP_TYPES,
   SO_FACADE_FROST_LIGHT,
   SO_FACADE_GLASS,
   SO_FACADE_WINDOW_LIGHT,
   SO_GLASS_CLEAR,
   SO_GLOW_KEYS,
   SO_GLOW_RGB,
+  SO_LAMP_BULBS,
   SO_LIGHT_CELLS_PER_TILE,
   SO_LIGHTS,
   SO_LOBBY_STRIP_LIGHT,
@@ -92,7 +95,7 @@ import {
   soRgb,
   soRgba,
 } from '../../constants.js';
-import type { FurnitureInstance, TileType as TileTypeVal } from '../types.js';
+import type { Character, FurnitureInstance, Seat, TileType as TileTypeVal } from '../types.js';
 import { TILE_SIZE, TileType } from '../types.js';
 
 const pinnedHour = (() => {
@@ -557,6 +560,29 @@ function lightsFor(f: FurnitureInstance): Light[] {
   return out;
 }
 
+/** The tiles of the seats someone has ("col,row"): a desk lamp lights only beside one of them. */
+export function occupiedSeatTiles(
+  characters: readonly Character[],
+  seats: ReadonlyMap<string, Seat>,
+): Set<string> {
+  const out = new Set<string>();
+  for (const ch of characters) {
+    if (ch.isSubagent || !ch.seatId || ch.matrixEffect === 'despawn') continue;
+    const seat = seats.get(ch.seatId);
+    if (seat) out.add(`${seat.seatCol},${seat.seatRow}`);
+  }
+  return out;
+}
+
+/** A desk lamp is lit when a seat within a tile of it (its desk's chair) has someone in it. */
+function lampInUse(f: FurnitureInstance, occupied: ReadonlySet<string>): boolean {
+  const col = Math.floor(f.x / TILE_SIZE);
+  const row = Math.floor((f.y + f.sprite.length - 1) / TILE_SIZE);
+  for (let dr = -1; dr <= 1; dr++)
+    for (let dc = -1; dc <= 1; dc++) if (occupied.has(`${col + dc},${row + dr}`)) return true;
+  return false;
+}
+
 let darkCanvas: HTMLCanvasElement | null = null;
 let glowCanvas: HTMLCanvasElement | null = null;
 
@@ -594,7 +620,10 @@ function paintMap(lc: CanvasRenderingContext2D, tileMap: TileTypeVal[][], style:
   }
 }
 
-/** Darken the office for the hour and let its lights shine. Drawn over walls, furniture and characters. */
+/**
+ * Darken the office for the hour and let its lights shine. Drawn over walls, furniture and characters. `occupied`:
+ * the tiles of the seats someone has (occupiedSeatTiles); desk lamps light only beside one (all of them without it).
+ */
 export function renderLighting(
   ctx: CanvasRenderingContext2D,
   offsetX: number,
@@ -603,6 +632,7 @@ export function renderLighting(
   tileMap: TileTypeVal[][],
   furniture: FurnitureInstance[],
   h: number,
+  occupied?: ReadonlySet<string>,
 ): void {
   const dark = darknessAt(h);
   const glow = keyed(SO_GLOW_KEYS, h);
@@ -613,9 +643,13 @@ export function renderLighting(
   const R = SO_LIGHT_CELLS_PER_TILE;
   const s = TILE_SIZE * zoom;
   const lights: Array<{ x: number; y: number; r: number; s: number; rgb: string }> = [];
+  const bulbs: Array<{ x: number; y: number; r: number; s: number; rgb: string }> = [];
   for (const f of furniture) {
+    if (f.type && SO_DESK_LAMP_TYPES.has(f.type) && occupied && !lampInUse(f, occupied)) continue;
     for (const l of lightsFor(f))
       lights.push({ x: f.x + l[0], y: f.y + l[1], r: l[2], s: l[3], rgb: l[4] });
+    const b = f.type ? SO_LAMP_BULBS[f.type] : undefined;
+    if (b) bulbs.push({ x: f.x + b[0], y: f.y + b[1], r: b[2], s: b[3], rgb: b[4] });
   }
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -671,6 +705,19 @@ export function renderLighting(
       const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
       grad.addColorStop(0, soRgba(l.rgb, 0.22 * dark * l.s));
       grad.addColorStop(1, soRgba(l.rgb, 0));
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    }
+    // a lit lamp's bulb under its shade: a small bright spot (its brass rim and the desk just below catch it)
+    const night = Math.min(1, dark / SO_DARK_FULL);
+    for (const b of bulbs) {
+      const cx = offsetX + b.x * zoom;
+      const cy = offsetY + b.y * zoom;
+      const rad = b.r * zoom;
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      grad.addColorStop(0, soRgba(b.rgb, b.s * night));
+      grad.addColorStop(0.45, soRgba(b.rgb, 0.45 * b.s * night));
+      grad.addColorStop(1, soRgba(b.rgb, 0));
       ctx.fillStyle = grad;
       ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
     }

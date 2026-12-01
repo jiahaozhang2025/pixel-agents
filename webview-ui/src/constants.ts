@@ -628,11 +628,22 @@ export const SO_CARD_PREVIEW_MAX_PX = 460;
 export const SO_CARD_GAP_PX = 28;
 export const SO_CARD_MARGIN_PX = 8;
 export const SO_CARD_Z_INDEX = 60;
+/** The large reading view of an open card (⤢): centred over the office, this wide at most (CSS px), as tall as the
+ *  view, with the office dimmed behind it; the reader's choice is remembered in this browser. */
+export const SO_READER_WIDTH_PX = 800;
+export const SO_READER_KEY = 'session-office.reader';
+/** The links that open a session in its app (session-office builds them): only these are followed. */
+export const SO_OPEN_URL_PREFIXES = [
+  'claude://code/continue?session=local_',
+  'codex://threads/',
+] as const;
 /** Asking in the office: who a question for the reception is addressed to (session-office's asks.js knows it too),
  *  the bell on the reception counter that opens the box, and the box. */
 export const SO_ASK_RECEPTION = '@reception';
 export const SO_ASK_BELL_TYPE = 'SO_ASK_BELL';
 export const SO_ASK_PANEL_WIDTH_PX = 620;
+/** The reception's card, beside the receptionist: at most this tall (its thread scrolls). */
+export const SO_RECEPTION_CARD_MAX_PX = 600;
 /** The box's text size (CSS px): the reader can change it (A- / A+), remembered in this browser. */
 export const SO_READ_FONT_PX = 15;
 export const SO_READ_FONT_MIN_PX = 13;
@@ -645,7 +656,6 @@ export const SO_REPLY_SHORT_CHARS = 400;
 export const SO_ASK_PANEL_Z_INDEX = 70;
 export const SO_ASK_BELL_Z_INDEX = 44;
 export const SO_ASK_REFRESH_MS = 1000;
-export const SO_ASK_YOU_BG = '#2c2b6d';
 export const SO_ASK_FAILED_COLOR = '#ff8a80';
 export const SO_CARD_MAX_RECENT = 5;
 /** Label lines are cut to this many characters (sub-agents' long subtask titles too). */
@@ -805,6 +815,23 @@ export const SO_LIGHTS: Readonly<
   SO_FIREPLACE: [24, 32, 4.4, 1, '255, 150, 70'],
   SO_COFFEE_BAR: [24, 8, 2.4, 0.7, '255, 214, 150'],
   SO_SCULPTURE: [8, 10, 1.4, 0.5, '255, 214, 120'],
+  // a cubicle's desk lamp (and its mirror image), lit only at a desk someone sits at: SO_DESK_LAMP_TYPES
+  SO_DESK_LAMP: [9.5, 9, 2, 0.85, '255, 196, 112'],
+  SO_DESK_LAMP_R: [6.5, 9, 2, 0.85, '255, 196, 112'],
+};
+/** The darkness of full night (SO_DARK_KEYS' deepest): a lamp's bulb is at full strength from here. */
+export const SO_DARK_FULL = 0.45;
+/** Desk lamps: lit after dusk only when a seat within a tile of them has someone in it. */
+export const SO_DESK_LAMP_TYPES: ReadonlySet<string> = new Set(['SO_DESK_LAMP', 'SO_DESK_LAMP_R']);
+/**
+ * The bright spot of a lit lamp's bulb, under its shade, over the lamp itself (additive): type -> [x, y] in sprite
+ * px, radius in px, strength 0..1 at full night, rgb.
+ */
+export const SO_LAMP_BULBS: Readonly<
+  Record<string, readonly [number, number, number, number, string]>
+> = {
+  SO_DESK_LAMP: [10.5, 5, 3.5, 0.8, '255, 208, 130'],
+  SO_DESK_LAMP_R: [5.5, 5, 3.5, 0.8, '255, 208, 130'],
 };
 /** The tall walls' windows at night: moonlight through each pane, the lit corridor through frosted glass. */
 export const SO_FACADE_WINDOW_LIGHT: readonly [number, number, string] = [
@@ -848,3 +875,57 @@ export const SO_SHADOW_COLOR = '#000000';
 export const soRgb = (r: number, g: number, b: number): string => `rgb(${r}, ${g}, ${b})`;
 export const soRgba = (rgb: string, a: number): string => `rgba(${rgb}, ${a.toFixed(3)})`;
 export const SO_BLACK_RGB = '0, 0, 0';
+
+// ── Interface font ───────────────────────────────────────────
+/**
+ * The fonts the page's text can be drawn in (Settings > Font), the first the default; the choice is kept in this
+ * browser. The text sizes were tuned for the pixel font, whose glyphs are small for their size: `scale` is the factor
+ * that draws them at about the same size in each font.
+ */
+export const UI_FONTS = [
+  {
+    key: 'standard',
+    label: 'Standard',
+    family: "'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+    scale: 0.72,
+  },
+  { key: 'pixel', label: 'Pixel', family: "'FS Pixel Sans', sans-serif", scale: 1 },
+  {
+    key: 'verdana',
+    label: 'Verdana (wide)',
+    family: "Verdana, 'DejaVu Sans', sans-serif",
+    scale: 0.66,
+  },
+  { key: 'serif', label: 'Serif', family: "Georgia, 'Times New Roman', serif", scale: 0.74 },
+  {
+    key: 'mono',
+    label: 'Monospace',
+    family: "Consolas, 'Cascadia Mono', Menlo, monospace",
+    scale: 0.7,
+  },
+] as const;
+export const UI_FONT_STORAGE_KEY = 'pixel-agents.uiFont';
+/** The Ask box: how many of the latest questions show before "Show earlier"; questions to start with. */
+export const SO_ASK_SHOWN_TURNS = 5;
+/** A question sent from the page shows at once, until session-office has it (at most this long). */
+export const SO_ASK_LOCAL_KEEP_MS = 60_000;
+export const SO_ASK_STARTERS_RECEPTION = [
+  'Who needs me right now?',
+  'What is everyone working on?',
+  'What finished today?',
+];
+export const SO_ASK_STARTERS_SESSION = [
+  'What did it find?',
+  'Is it finished?',
+  'Where are the results?',
+];
+export const SO_ASK_STARTERS_HANDOVER = ['Give me a short status update', 'What is left to do?'];
+
+/** The session-office cards' themes (index.css .so-card[data-so-theme]); the first is the default. */
+export const SO_CARD_THEMES = ['walnut', 'parchment', 'slate'] as const;
+export const SO_CARD_THEME_KEY = 'session-office.cardTheme';
+export const SO_CARD_THEME_LABELS: Record<(typeof SO_CARD_THEMES)[number], string> = {
+  walnut: 'Walnut (dark wood)',
+  parchment: 'Parchment (paper)',
+  slate: 'Slate (modern)',
+};

@@ -27,6 +27,7 @@ import type {
   SelectionRenderState,
 } from '../engine/renderer.js';
 import { renderFrame } from '../engine/renderer.js';
+import { soAgent, soOpenUrl } from '../sessionOffice.js';
 import { EditTool, TILE_SIZE } from '../types.js';
 import { computeNormalModeCursor } from './officeCanvasCursor.js';
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
@@ -774,6 +775,28 @@ export function OfficeCanvas({
     [isEditMode, performTap],
   );
 
+  // session-office: a double-click on a person opens its session in its app (Claude, ChatGPT), and keeps it selected
+  // (the double-click's two clicks selected it and let it go again)
+  const handleDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (isEditMode) return;
+      const pos = screenToWorld(e.clientX, e.clientY);
+      if (!pos) return;
+      const hitId = officeState.getCharacterAt(pos.worldX, pos.worldY);
+      const url =
+        hitId === null
+          ? null
+          : soOpenUrl(soAgent(officeState.characters.get(hitId)?.directoryName));
+      if (hitId === null || !url) return;
+      officeState.selectedAgentId = hitId;
+      officeState.cameraFollowId = hitId;
+      const a = document.createElement('a');
+      a.href = url;
+      a.click();
+    },
+    [isEditMode, officeState, screenToWorld],
+  );
+
   const handleMouseLeave = useCallback(() => {
     isPanningRef.current = false;
     isEraseDraggingRef.current = false;
@@ -884,7 +907,7 @@ export function OfficeCanvas({
   }, []);
 
   return (
-    <div ref={containerRef} className="w-full h-full relative overflow-hidden bg-bg">
+    <div ref={containerRef} className="so-backdrop w-full h-full relative overflow-hidden bg-bg">
       <canvas
         ref={canvasRef}
         data-testid={OFFICE_CANVAS_TEST_ID}
@@ -892,6 +915,7 @@ export function OfficeCanvas({
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
         onClick={handleClick}
+        onDoubleClick={handleDoubleClick}
         onAuxClick={handleAuxClick}
         onMouseLeave={handleMouseLeave}
         onContextMenu={handleContextMenu}

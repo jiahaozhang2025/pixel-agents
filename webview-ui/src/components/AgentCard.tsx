@@ -54,7 +54,7 @@ export function AgentCard({
 }: AgentCardProps) {
   return (
     <div
-      className={`pointer-events-auto flex items-stretch gap-1 p-1 cursor-pointer border-2 shrink-0 ${CARD_VARIANT[variant]}`}
+      className={`ui-agent-card pointer-events-auto flex items-stretch gap-1 p-1 cursor-pointer border-2 shrink-0 ${CARD_VARIANT[variant]}`}
       onClick={() => onSelect(agentId)}
       title={`Agent ${agentId}`}
     >
@@ -80,7 +80,7 @@ export function AgentCard({
             the card's bottom edge: the span is a fixed-size empty box, so
             padding is invisible — only margin moves it. */}
         <span
-          className={`size-6 shrink-0 relative -left-1 mb-2 ${status ? STATUS_DOT[status] : ''}`}
+          className={`ui-dot size-6 shrink-0 relative -left-1 mb-2 ${status ? STATUS_DOT[status] : ''}`}
         />
       </div>
     </div>

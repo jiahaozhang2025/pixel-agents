@@ -44,6 +44,7 @@ import {
   VOID_TILE_DASH_PATTERN,
   VOID_TILE_OUTLINE_COLOR,
 } from '../../constants.js';
+import { uiFont } from '../../fontChoice.js';
 import { getColorizedFloorSprite, hasFloorSprites, WALL_COLOR } from '../floorTiles.js';
 import { mapOffset } from '../projection.js';
 import {
@@ -67,7 +68,13 @@ import type {
 import { CharacterState, TILE_SIZE, TileType } from '../types.js';
 import { getWallInstances, hasWallSprites, wallColorToHex } from '../wallTiles.js';
 import { getCharacterSprite } from './characters.js';
-import { drawWindowSky, officeHour, renderLighting, windowGlass } from './daylight.js';
+import {
+  drawWindowSky,
+  occupiedSeatTiles,
+  officeHour,
+  renderLighting,
+  windowGlass,
+} from './daylight.js';
 import { renderMatrixEffect } from './matrixEffect.js';
 import { lifeEffects } from './officeLife.js';
 import { getPetSpriteData } from './petEntity.js';
@@ -271,7 +278,8 @@ export function renderAreaLabels(
   const fontSize = Math.max(AREA_LABEL_FONT_SIZE_PX * zoom, AREA_LABEL_MIN_FONT_SIZE_PX);
 
   ctx.save();
-  ctx.font = `bold ${fontSize}px 'FS Pixel Sans'`;
+  const font = uiFont();
+  ctx.font = `bold ${Math.round(fontSize * font.scale)}px ${font.family}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -968,7 +976,9 @@ export function renderFrame(
   );
 
   // Day and night: the office darkens after dusk, its lights shine (session-office branch)
-  renderLighting(ctx, offsetX, offsetY, zoom, tileMap, furniture, hour);
+  // (desk lamps light only at a desk someone sits at)
+  const occupied = selection ? occupiedSeatTiles(characters, selection.seats) : undefined;
+  renderLighting(ctx, offsetX, offsetY, zoom, tileMap, furniture, hour, occupied);
 
   // Character speech bubbles render in ToolOverlay (DOM, above the labels).
   // Pet heart bubbles (canvas overlay pass)

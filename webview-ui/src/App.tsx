@@ -17,7 +17,7 @@ import { Button } from './components/ui/Button.js';
 import { Modal } from './components/ui/Modal.js';
 import { VersionIndicator } from './components/VersionIndicator.js';
 import { ZoomControls } from './components/ZoomControls.js';
-import { OFFICE_CANVAS_TEST_ID } from './constants.js';
+import { OFFICE_CANVAS_TEST_ID, SO_ASK_RECEPTION } from './constants.js';
 import { useDirectoryEditor } from './hooks/useDirectoryEditor.js';
 import { useEditorActions } from './hooks/useEditorActions.js';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard.js';
@@ -29,7 +29,6 @@ import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
 import { useTerminalDrawer } from './hooks/useTerminalDrawer.js';
 import { MobileShell } from './mobile/MobileShell.js';
 import { useMobileShell } from './mobile/useMobileShell.js';
-import { AskPanel } from './office/components/AskPanel.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
@@ -39,7 +38,7 @@ import { exportLayoutToFile } from './office/layout/exportLayout.js';
 import { isRotatable } from './office/layout/furnitureCatalog.js';
 import { migrateLayoutColors } from './office/layout/layoutSerializer.js';
 import { overlayProjection } from './office/projection.js';
-import { soActive, soNames, startSessionOfficePolling } from './office/sessionOffice.js';
+import { startSessionOfficePolling } from './office/sessionOffice.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
 import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
@@ -593,16 +592,10 @@ function App() {
             alwaysShowOverlay={alwaysShowOverlay}
             onAsk={setAskTarget}
             showAskBell={!editor.isEditMode}
+            receptionOpen={askTarget === SO_ASK_RECEPTION && !editor.isEditMode}
+            onCloseReception={() => setAskTarget(null)}
+            canAsk={!officeReadOnly && !!serverToken}
           />
-          {askTarget && !editor.isEditMode && soActive() && (
-            <AskPanel
-              target={askTarget}
-              names={soNames()}
-              canAsk={!officeReadOnly && !!serverToken}
-              onTarget={setAskTarget}
-              onClose={() => setAskTarget(null)}
-            />
-          )}
         </>
       ) : (
         <DebugView

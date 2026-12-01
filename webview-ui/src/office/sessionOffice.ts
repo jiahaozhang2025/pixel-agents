@@ -16,12 +16,17 @@
  * every consumer falls back to Pixel Agents' own behaviour.
  */
 import {
+  SO_ASK_LOCAL_KEEP_MS,
   SO_ASK_RECEPTION,
+  SO_CARD_THEME_KEY,
+  SO_CARD_THEMES,
+  SO_OPEN_URL_PREFIXES,
   SO_POLL_INTERVAL_MS,
   SO_READ_FONT_KEY,
   SO_READ_FONT_MAX_PX,
   SO_READ_FONT_MIN_PX,
   SO_READ_FONT_PX,
+  SO_READER_KEY,
   SO_REPLIES_REFRESH_MS,
   SO_STALE_AFTER_MS,
 } from '../constants.js';
@@ -58,8 +63,16 @@ export interface SoAgent {
   needs: string;
   recap: string;
   lastActivityAt: number;
+  /** Its room's colour (the room's sign's), for its card. */
+  roomColor?: string | null;
   /** A staff session: the manager at the head's desk, the receptionist behind the counter. */
   role?: 'head' | 'reception' | null;
+  /** The app the session is from ("Claude", "ChatGPT"). */
+  app?: string;
+  /** Whether the office can hand it a message (only the Claude desktop app's sessions take messages). */
+  canMessage?: boolean;
+  /** The link that opens the session in its app (claude://, codex://), or null (another account's app, the demo). */
+  openUrl?: string | null;
 }
 
 export interface SoTalk {
@@ -140,6 +153,45 @@ export function soReplies(directoryName: string | undefined): SoReply[] {
 // The size of the text in the reading font (the card and the Ask box), the reader's choice, kept in this browser.
 let readFontPx = 0;
 
+// The cards' theme, the reader's choice, kept in this browser.
+let cardTheme = '';
+
+/** The session cards' theme (one of SO_CARD_THEMES). */
+export function soCardTheme(): string {
+  if (!cardTheme) {
+    cardTheme = SO_CARD_THEMES[0];
+    try {
+      const v = globalThis.localStorage?.getItem(SO_CARD_THEME_KEY);
+      if (v && (SO_CARD_THEMES as readonly string[]).includes(v)) cardTheme = v;
+    } catch {
+      /* storage blocked: the default */
+    }
+  }
+  return cardTheme;
+}
+
+/** Put the theme on the page's root element too: index.css draws the whole page in it (call once before the first
+ *  render). */
+export function soApplyTheme(): void {
+  // (this module is also compiled for the Node tests, without the DOM's types)
+  const page = globalThis as {
+    document?: { documentElement: { setAttribute(name: string, value: string): void } };
+  };
+  page.document?.documentElement.setAttribute('data-so-theme', soCardTheme());
+}
+
+/** Draw the cards and the page in theme `theme` from now on, and remember it. */
+export function soSetCardTheme(theme: string): void {
+  if (!(SO_CARD_THEMES as readonly string[]).includes(theme)) return;
+  cardTheme = theme;
+  soApplyTheme();
+  try {
+    globalThis.localStorage?.setItem(SO_CARD_THEME_KEY, theme);
+  } catch {
+    /* storage blocked: this visit only */
+  }
+}
+
 /** The reading text size (CSS px). */
 export function soReadFontPx(): number {
   if (!readFontPx) {
@@ -163,6 +215,40 @@ export function soResizeReadFont(step: number): number {
     /* storage blocked: this visit only */
   }
   return readFontPx;
+}
+
+/** The link that opens a character's session in its app, when it has one of the kinds this page follows. */
+export function soOpenUrl(so: SoAgent | undefined): string | null {
+  const url = so?.openUrl;
+  return url && SO_OPEN_URL_PREFIXES.some((p) => url.startsWith(p)) && !/[\s"'<>]/.test(url)
+    ? url
+    : null;
+}
+
+// The large reading view of an open card, the reader's choice, kept in this browser.
+let readerWide: boolean | null = null;
+
+/** Whether an open card is shown in the large reading view. */
+export function soReaderWide(): boolean {
+  if (readerWide === null) {
+    readerWide = false;
+    try {
+      readerWide = globalThis.localStorage?.getItem(SO_READER_KEY) === '1';
+    } catch {
+      /* storage blocked: the default */
+    }
+  }
+  return readerWide;
+}
+
+/** Show open cards in the large reading view (or not) from now on, and remember it. */
+export function soSetReaderWide(on: boolean): void {
+  readerWide = on;
+  try {
+    globalThis.localStorage?.setItem(SO_READER_KEY, on ? '1' : '0');
+  } catch {
+    /* storage blocked: this visit only */
+  }
 }
 
 function fresh(): SoSnapshot | null {
@@ -195,8 +281,22 @@ export function soNames(): string[] {
 }
 
 /** The questions typed in the office lately, and their answers (oldest first). */
+// Questions sent from this page, shown at once (waiting their turn) until session-office's snapshot has them: it
+// takes them from the office's inbox a second or two later.
+let sentHere: SoAsk[] = [];
+
 export function soAsks(): SoAsk[] {
-  return fresh()?.asks ?? [];
+  const asks = fresh()?.asks ?? [];
+  if (!sentHere.length) return asks;
+  const known = new Set(asks.map((a) => a.id));
+  const since = Date.now() - SO_ASK_LOCAL_KEEP_MS;
+  sentHere = sentHere.filter((a) => !known.has(a.id) && a.at > since);
+  return [...asks, ...sentHere];
+}
+
+/** The questions to one session (or the reception) of one kind, every kind when `mode` is not given. */
+export function soAsksFor(target: string, mode?: SoAskMode): SoAsk[] {
+  return soAsks().filter((a) => a.to === target && (!mode || a.mode === mode));
 }
 
 /** The directoryName of the character with this staff role, if one is seated. */
@@ -233,6 +333,19 @@ export async function postAsk(to: string, text: string, mode: SoAskMode): Promis
   const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
   if (!res.ok || !body.id)
     throw new Error(body.error ?? `The office could not take it (${res.status}).`);
+  sentHere.push({
+    id: body.id,
+    at: Date.now(),
+    to,
+    text,
+    mode: mode === 'handover' && to !== SO_ASK_RECEPTION ? 'handover' : 'look',
+    status: 'queued',
+    answer: '',
+    handTo: null,
+    by: '',
+    sentAt: 0,
+    doneAt: 0,
+  });
   return body.id;
 }
 

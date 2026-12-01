@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes } from 'react';
 
-const base = 'border-2 rounded-none cursor-pointer';
+const base = 'ui-btn border-2 rounded-none cursor-pointer';
 
 const sizes = {
   sm: 'py-1 px-8 text-sm',
@@ -33,5 +33,11 @@ export function Button({
   className = '',
   ...props
 }: ButtonProps) {
-  return <button className={`${variants[variant]} ${sizes[size]} ${className}`} {...props} />;
+  // ui-btn-<variant>: what the page theme (index.css, end) restyles
+  return (
+    <button
+      className={`${variants[variant]} ui-btn-${variant} ${sizes[size]} ${className}`}
+      {...props}
+    />
+  );
 }
