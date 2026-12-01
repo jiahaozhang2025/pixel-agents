@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/main.js",
     "demo": "node src/demo.js",
-    "test": "node --test test/core.test.js test/asks.test.js"
+    "test": "node --test test/core.test.js test/asks.test.js test/codex.test.js"
   },
   "dependencies": {
     "pixel-agents": "1.5.0"

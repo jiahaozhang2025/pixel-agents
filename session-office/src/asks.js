@@ -20,6 +20,7 @@ import path from 'node:path';
 import { digestOf } from './digest.js';
 import { shorten } from './insight.js';
 import { ownPath } from './paths.js';
+import { toClaudeOf } from './sources.js';
 
 export const RECEPTION = '@reception';
 const KEEP = 100, SHOWN = 30, RUNNING_MAX = 2, RUN_TIMEOUT_MS = 5 * 60e3, TEXT_MAX = 2000, ANSWER_MAX = 4000;
@@ -27,15 +28,25 @@ const READ_TOOLS = ['Read', 'Grep', 'Glob'], SEND_TOOLS = ['ToolSearch', 'ListAg
 /** The permission mode the staff sessions run in (the run that sends them a hand-over must match it). */
 const SEND_MODE = process.env.SESSION_OFFICE_SEND_MODE || 'auto';
 export const tagOf = (id) => `[office ask ${id}]`;
+/** A member's condensed conversation, whichever app its log is from. */
+const digestOfMember = (m) => digestOf(m.src, { translate: toClaudeOf(m.kind), agent: m.app ?? 'Claude' });
+/** Whether the office can send a member a message (only the Claude desktop app's sessions take messages). */
+export const canMessage = (m) => m?.canMessage !== false;
 /** An answer cut to ANSWER_MAX, its lines kept. */
 const cap = (s) => { const t = String(s ?? '').trim(); return t.length <= ANSWER_MAX ? t : `${t.slice(0, ANSWER_MAX - 1).trimEnd()}…`; };
 
 const READER_RULES = [
-  'You answer a question the user typed in session-office, a pixel-art office that shows their Claude sessions, by',
+  'You answer a question the user typed in session-office, a pixel-art office that shows their AI sessions, by',
   'reading logs and files. You can only read: never change anything, and never claim you did. The answer is shown as',
   'plain text in a small box: no Markdown (no **, no backticks, no headings); lines starting "- " are fine. Keep it to',
   'about eight short lines, with the file paths, numbers and names that matter, and say plainly when the logs do not',
   'tell.',
+].join(' ');
+/** The reception's answers show in a small card at its counter: a sentence or two, the one thing asked. */
+export const RECEPTION_RULES = [
+  READER_RULES,
+  'This answer is for the reception\'s card, so keep it much shorter: one or two plain sentences (about 40 words) that',
+  'name the session that works on it and give the one thing asked. No lists and no background.',
 ].join(' ');
 
 /** The Claude CLI on this PC: SESSION_OFFICE_CLAUDE, else npm's global install, else ~/.local/bin. */
@@ -86,13 +97,17 @@ export function runClaude({ exe = claudeExe(), prompt, cwd, tools, model = 'sonn
 export function lookPrompt({ text, member, session, digestPath }) {
   const s = session ?? {};
   const where = [`room ${member.groupLabel}`, s.cwd && `folder ${s.cwd}`, s.remote && 'runs on a cluster over SSH'].filter(Boolean).join(', ');
+  const codex = member.kind === 'codex';
+  const app = codex ? 'a Codex thread in the ChatGPT desktop app' : 'a Claude desktop session';
   const lines = [
-    `The user asks about the session "${member.dirName}" (desktop title "${s.title ?? member.dirName}", ${where}).`,
+    `The user asks about the session "${member.dirName}" (${app}, titled "${s.title ?? member.dirName}", ${where}).`,
     '',
     `Question: ${text}`,
     '',
     `Its conversation, condensed (start here; the newest is at the end): ${digestPath}`,
-    `Its full conversation log, one JSON record a line (search it with Grep for anything the condensed one cut): ${member.src}`,
+    codex
+      ? `Its full log, a Codex rollout: one JSON record a line (response_item records hold the messages and tool calls; search it with Grep for anything the condensed one cut): ${member.src}`
+      : `Its full conversation log, one JSON record a line (search it with Grep for anything the condensed one cut): ${member.src}`,
   ];
   if (s.cwd && !s.remote) lines.push(`Its project folder, which you may read: ${s.cwd}`);
   lines.push('', 'Answer from what the session did and found. The session is not asked and must not be.');
@@ -113,6 +128,7 @@ export function receptionPrompt({ text, directoryPath, digestsDir }) {
     'contact the sessions and must not try. If the message asks a session to do something, or needs something only',
     'that session could tell (beyond its log), say so in a line and end with a line exactly like:',
     'HAND OVER TO: <the session\'s name as the directory gives it>',
+    '(Only a session the directory says can take messages; for a ChatGPT thread, tell the user to ask it in the ChatGPT app.)',
   ].join('\n');
 }
 
@@ -143,17 +159,20 @@ export function relayMessage(id, target, targetId, text, asksFile) {
   ].join('\n');
 }
 
-/** The prompt for the run that delivers a hand-over to a session (by its name in ListAgents). */
-export function sendPrompt(toTitle, message) {
-  return [
-    `Send one message with SendMessage to the session named exactly "${toTitle}". Find it with ListAgents first; if`,
-    'SendMessage or ListAgents is not loaded, load it with ToolSearch. The message is everything between the two',
-    'marker lines, word for word:',
-    '<<<MESSAGE',
-    message,
-    'MESSAGE>>>',
-    `Do nothing else. Then reply with just "sent", or "failed: " and why (for example, no session named "${toTitle}").`,
-  ].join('\n');
+/**
+ * The prompt for the run that delivers a hand-over. routes: [{ title, message }], in order: it is sent to the first
+ * session ListAgents lists (only sessions open in the desktop app are), with the message meant for that one.
+ */
+export function sendPrompt(routes) {
+  const lines = [
+    'Deliver one message with SendMessage. First list the sessions with ListAgents (if SendMessage or ListAgents is not',
+    'loaded, load it with ToolSearch). Then send, to the FIRST session below that ListAgents lists, by exactly that name,',
+    'the message given for it: everything between its two marker lines, word for word. Send one message only.',
+  ];
+  routes.forEach((r, i) => lines.push('', `${i + 1}. To "${r.title}":`, `<<<MESSAGE ${i + 1}`, r.message, `MESSAGE ${i + 1}>>>`));
+  lines.push('', 'Do nothing else. Then reply with one line only: "sent: " and the name you sent to; or "none" when none of',
+    'them is listed; or "failed: " and why.');
+  return lines.join('\n');
 }
 
 // ---- the questions --------------------------------------------------------------------------------------------
@@ -219,15 +238,15 @@ export class Asks {
       const directoryPath = path.join(work, 'directory.md'), digestsDir = path.join(work, 'conversations');
       fs.writeFileSync(this.guard(directoryPath), directory);
       fs.mkdirSync(this.guard(digestsDir), { recursive: true });
-      for (const m of members) fs.writeFileSync(this.guard(path.join(digestsDir, `${m.dirName}.md`)), digestOf(m.src) || '(no conversation yet)');
-      const r = await this.run({ prompt: receptionPrompt({ text: a.text, directoryPath, digestsDir }), cwd: work, tools: READ_TOOLS, system: READER_RULES });
-      const { text, handTo } = parseHandOver(r.text, members.map((m) => m.dirName));
+      for (const m of members) fs.writeFileSync(this.guard(path.join(digestsDir, `${m.dirName}.md`)), digestOfMember(m) || '(no conversation yet)');
+      const r = await this.run({ prompt: receptionPrompt({ text: a.text, directoryPath, digestsDir }), cwd: work, tools: READ_TOOLS, system: RECEPTION_RULES });
+      const { text, handTo } = parseHandOver(r.text, members.filter(canMessage).map((m) => m.dirName));
       return Object.assign(a, { status: r.ok ? 'answered' : 'failed', answer: cap(text), handTo, by: 'Reception', doneAt: Date.now() });
     }
     const m = byName(a.to);
     if (!m) return Object.assign(a, { status: 'failed', answer: `"${a.to}" is not in the office any more.` });
     const s = sessions.get(m.id), digestPath = path.join(work, 'conversation.md');
-    fs.writeFileSync(this.guard(digestPath), digestOf(m.src) || '(no conversation yet)');
+    fs.writeFileSync(this.guard(digestPath), digestOfMember(m) || '(no conversation yet)');
     const addDirs = [path.dirname(m.src)];
     if (s?.cwd && !s.remote && fs.existsSync(s.cwd)) addDirs.push(s.cwd);
     const r = await this.run({ prompt: lookPrompt({ text: a.text, member: m, session: s, digestPath }), cwd: work, tools: READ_TOOLS, system: READER_RULES, addDirs });
@@ -235,30 +254,46 @@ export class Asks {
   }
 
   /** Deliver a hand-over: straight to a staff session (they are open in the desktop app), else through the reception. */
+  /**
+   * Hand a question over: to the session itself when it is open in the desktop app (a message can only be delivered
+   * to an open session by name); else to the reception, else the manager, who pass it on by the session's id (that
+   * reaches it even when it is not open). The staff are asked directly.
+   */
   async handOver(a, target, members, sessions, asksFile, work) {
     if (!target) return Object.assign(a, { status: 'failed', answer: `"${a.to}" is not in the office any more.` });
-    const reception = members.find((m) => m.role === 'reception');
-    const direct = !!target.role;
-    const via = direct ? target : reception;
-    if (!via) return Object.assign(a, { status: 'failed', answer: 'No one sits at the reception: seat a session there (setup window) to hand questions to sessions.' });
-    const viaTitle = sessions.get(via.id)?.title ?? via.dirName;
-    const message = direct ? questionMessage(a.id, a.text) : relayMessage(a.id, target.dirName, target.id, a.text, asksFile);
+    if (!canMessage(target)) {
+      return Object.assign(a, {
+        status: 'failed', doneAt: Date.now(),
+        answer: `${target.dirName} is a ${target.app ?? 'ChatGPT'} thread: the office can read it (Look it up) but cannot send it messages. Ask it in the ${target.app ?? 'ChatGPT'} app.`,
+      });
+    }
+    const titleOf = (m) => sessions.get(m.id)?.title ?? m.dirName;
+    const relays = target.role ? [] : ['reception', 'head'].map((role) => members.find((m) => m.role === role)).filter(Boolean);
+    const routes = [
+      { member: target, title: titleOf(target), message: questionMessage(a.id, a.text) },
+      ...relays.map((m) => ({ member: m, title: titleOf(m), message: relayMessage(a.id, target.dirName, target.id, a.text, asksFile) })),
+    ];
     Object.assign(a, { status: 'sending', targetId: target.id });
     this.save();
-    const r = await this.run({ prompt: sendPrompt(viaTitle, message), cwd: work, tools: SEND_TOOLS, mode: SEND_MODE, timeoutMs: 2 * 60e3 });
+    const r = await this.run({ prompt: sendPrompt(routes), cwd: work, tools: SEND_TOOLS, mode: SEND_MODE, timeoutMs: 2 * 60e3 });
     // (a quick session can have answered before the run that sent it is done: watch() takes it from 'sending')
     if (a.status === 'answered') return Object.assign(a, { sentAt: a.sentAt ?? Date.now(), by: target.dirName });
     if (!a.seen && (!r.ok || !/^\s*sent\b/i.test(r.text))) {
-      const why = r.text.replace(/^\s*failed:\s*/i, '');
-      return Object.assign(a, { status: 'failed', answer: `Could not reach ${direct ? target.dirName : 'the reception'}: ${why} (it has to be open in the desktop app).`, doneAt: Date.now() });
+      const names = routes.map((x) => x.member.dirName);
+      const answer = r.ok && /^\s*none\b/i.test(r.text)
+        ? `${names[0]} is not open in the Claude desktop app${names.length > 1 ? `, and neither is ${names.slice(1).join(' nor ')}` : ''}, so nothing was sent. Sessions take messages only while open: open ${names[0]} there (or ${names.length > 1 ? names[1] : 'it'}), then try again.`
+        : `Could not hand it over: ${r.text.replace(/^\s*failed:\s*/i, '') || 'the run that sends it failed'}.`;
+      return Object.assign(a, { status: 'failed', answer, doneAt: Date.now() });
     }
-    return Object.assign(a, { status: 'waiting', sentAt: Date.now(), by: target.dirName });
+    const via = /^\s*sent:?\s*"?(.*?)"?\s*$/i.exec(r.text)?.[1] ?? '';
+    return Object.assign(a, { status: 'waiting', sentAt: Date.now(), by: target.dirName, via: via || null });
   }
 
   /**
    * New transcript lines of a member: a hand-over it was sent shows up as a message tagged with the question's id
-   * (as soon as it is being sent: a quick session answers before the sending run is done); what it says after that,
-   * until its turn ends (an end_turn, or the system record a turn ends with), is the answer.
+   * (as soon as it is being sent: a quick session answers before the sending run is done); what it says after its
+   * last step, when its turn ends (an end_turn, or the system record a turn ends with), is the answer: the notes it
+   * writes between steps are left out, as in the cards' latest replies.
    */
   watch(memberId, text) {
     const open = (a) => (a.status === 'sending' || a.status === 'waiting') && a.targetId === memberId;
@@ -274,15 +309,23 @@ export class Asks {
       const content = r.message?.content;
       if (r.type === 'user') {
         const t = typeof content === 'string' ? content : Array.isArray(content) ? content.map((b) => b?.text ?? '').join('\n') : '';
-        for (const a of pending) if (!a.seen && t.includes(tagOf(a.id))) { a.seen = true; a.reply = ''; changed = true; }
+        for (const a of pending) if (!a.seen && t.includes(tagOf(a.id))) { a.seen = true; a.reply = ''; a.stepped = false; changed = true; }
       } else if (r.type === 'assistant' && Array.isArray(content)) {
-        const said = content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n').trim();
         for (const a of pending) {
           if (!a.seen || !open(a)) continue;
-          if (said) { a.reply = `${a.reply ? `${a.reply}\n\n` : ''}${said}`; changed = true; }
-          if (r.message?.stop_reason === 'end_turn' && a.reply) finish(a);
+          for (const b of content) {
+            if (b?.type === 'text' && b.text?.trim()) {
+              // a step since the last text: that text was a note on the way, this one starts the reply anew
+              a.reply = a.stepped || !a.reply ? b.text.trim() : `${a.reply}\n\n${b.text.trim()}`;
+              a.stepped = false;
+              changed = true;
+            } else if (b?.type === 'tool_use') { a.stepped = true; changed = true; }
+          }
+          // (the end can be marked on a thinking record before the reply's own record: wait for the text)
+          if (r.message?.stop_reason === 'end_turn' && a.reply && !a.stepped) finish(a);
         }
       } else if (r.type === 'system' && /^(turn_duration|stop_hook_summary)$/.test(r.subtype ?? '')) {
+        // the turn is over: its last words, even if a step came after them
         for (const a of pending) if (a.seen && a.reply && open(a)) finish(a);
       }
     }

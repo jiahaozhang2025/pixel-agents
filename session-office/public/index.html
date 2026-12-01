@@ -62,6 +62,9 @@
   .pill.working { color: var(--working); } .pill.needs { color: var(--needs); } .pill.review { color: var(--review); } .pill.done { color: var(--done); }
   .pill.none { visibility: hidden; }
   .badge { font-size: 10.5px; color: var(--accent); margin-left: 4px; }
+  .app { font-size: 10.5px; border-radius: 4px; padding: 0 5px; margin-right: 5px; background: var(--line); color: var(--sub); }
+  .app.ChatGPT { background: #d9efe6; color: #1f6b52; }
+  @media (prefers-color-scheme: dark) { .app.ChatGPT { background: #1f3b31; color: #8fd6b8; } }
   details.older > summary { cursor: pointer; color: var(--sub); margin: 6px 0 10px; }
   aside { position: sticky; top: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   aside h2 { font-size: 13px; margin: 0 0 4px; }
@@ -73,7 +76,7 @@
 <body>
 <header>
   <h1>Session Office</h1>
-  <select id="source" title="Which Claude desktop app"></select>
+  <select id="source" title="Show the sessions of every app, or of one"></select>
   <button id="suggest" title="Tick the sessions active in the last hours, untick the rest">Pick recent</button>
   <label class="inline">active in last <input id="hours" type="number" min="1" max="720"> h</label>
   <button id="none">Untick all</button>
@@ -87,11 +90,13 @@
 </header>
 <main>
   <section>
-    <p class="note">Tick the sessions to show. Each group is a room with its name on a sign on the wall; rename groups and sessions here
+    <p class="note">Tick the sessions to show: every app's are listed (the Claude desktop app's sessions, and Codex threads from the
+      ChatGPT desktop app), and one office holds them all; the menu at the top shows one app's only. Each group is a room with its name on a sign on the wall; rename groups and sessions here
       (the names are what the office shows). Sub-sessions are indented under the session that started them, with their level.
       The office seats them the same way: the top session (★) at the head of the room facing the others, each level one row
-      further down, under the session that started it. One session can sit at the head's desk (the manager) and one behind
-      the reception counter: move it there with the menu on its row. Nothing here changes the sessions themselves.</p>
+      further down, under the session that started it. One Claude session can sit at the head's desk (the manager) and one
+      behind the reception counter: move it there with the menu on its row (they pass your messages on, which only Claude
+      desktop sessions can take). Nothing here changes the sessions themselves.</p>
     <div id="groups"></div>
   </section>
   <aside>
@@ -119,8 +124,17 @@ const STAFF = [
 const isStaff = (key) => STAFF.some((x) => x.key === key);
 
 let state = null;            // last /api/state
-let model = null;            // { sourceId, groups: [{key,label,color,cwd}], members: Map id -> {checked,name,groupKey} }
+let model = null;            // { groups: [{key,label,color,cwd}], members: Map id -> {checked,name,groupKey} }
 let showArchived = false;
+let showSource = 'all';      // the app (source) whose sessions are listed, or all of them
+
+const visible = (s) => showSource === 'all' || s.sourceId === showSource;
+/** The tag on a row: the app, and the account when it is not the main one ("ChatGPT · Account 2"). */
+function appTag(s) {
+  const src = state.sources.find((x) => x.id === s.sourceId);
+  const acct = /\(([^)]*)\)\s*$/.exec(src?.label ?? '')?.[1];
+  return acct && acct !== 'main' ? `${s.app} · ${acct}` : s.app;
+}
 
 function ago(t) {
   if (!t) return '';
@@ -168,7 +182,7 @@ function defaultGroup(s, byId) {
 
 function buildModel() {
   const byId = new Map(state.sessions.map((s) => [s.id, s]));
-  const saved = state.selection && state.selection.sourceId === state.sourceId ? state.selection : null;
+  const saved = state.selection || null;
   const groups = new Map();
   const lastOf = new Map();
   for (const s of state.sessions) {
@@ -197,7 +211,7 @@ function buildModel() {
       ? { checked: true, name: m.name, groupKey: m.groupKey }
       : { checked: !saved && s.suggested, name: shortName(s.title), groupKey: defaultGroup(s, byId).key });
   }
-  model = { sourceId: state.sourceId, groups: order, members };
+  model = { groups: order, members };
 }
 
 function selection() {
@@ -206,12 +220,12 @@ function selection() {
   for (const g of model.groups) {
     for (const s of treeOrder(g.key, byId)) {
       const m = model.members.get(s.id);
-      if (m.checked && s.hasTranscript) members.push({ id: s.id, name: m.name, groupKey: g.key });
+      if (m.checked && s.hasTranscript) members.push({ id: s.id, sourceId: s.sourceId, name: m.name, groupKey: g.key });
     }
   }
   const used = new Set(members.map((m) => m.groupKey));
   const groups = model.groups.filter((g) => used.has(g.key) && !g.fixed).map(({ key, label, color }) => ({ key, label, color }));
-  return { sourceId: model.sourceId, groups, members };
+  return { groups, members };
 }
 
 /** The sessions placed in one group: parents first (most recent first), each followed by its sub-sessions. */
@@ -233,7 +247,7 @@ function render() {
   const box = $('groups');
   const recent = [], older = [];
   for (const g of model.groups) {
-    const rows = treeOrder(g.key, byId).filter((s) => showArchived || !s.archived || model.members.get(s.id).checked);
+    const rows = treeOrder(g.key, byId).filter((s) => visible(s) && (showArchived || !s.archived || model.members.get(s.id).checked));
     if (g.fixed) { recent.push(groupCard(g, rows, rows.filter((s) => model.members.get(s.id).checked).length)); continue; }
     if (!rows.length) continue;
     const chosen = rows.filter((s) => model.members.get(s.id).checked).length;
@@ -277,7 +291,10 @@ function sessionRow(s, g) {
   name.oninput = () => { m.name = name.value; schedulePreview(); };
   const [cls, text] = pill(s);
   const move = el('select', { title: 'Move to another group (room), or to the head\'s desk or the reception' });
-  for (const other of model.groups) move.append(el('option', { value: other.key, textContent: other.menu || other.label || '(unnamed)', selected: other.key === g.key }));
+  for (const other of model.groups) {
+    if (other.fixed && !s.canMessage && other.key !== g.key) continue;   // the staff pass messages on: Claude sessions only
+    move.append(el('option', { value: other.key, textContent: other.menu || other.label || '(unnamed)', selected: other.key === g.key }));
+  }
   move.append(el('option', { value: '__new', textContent: 'New group…' }));
   move.onchange = () => {
     let key = move.value;
@@ -306,6 +323,7 @@ function sessionRow(s, g) {
   if (s.archived) bits.push('archived');
   const sub = el('div', { className: 'sub', textContent: bits.join(' · '), title: [s.detail, s.recap].filter(Boolean).join('\n\n') });
   if (s.suggested && !m.checked) sub.prepend(el('span', { className: 'badge', textContent: 'recent · ' }));
+  if (state.sources.length > 1) sub.prepend(el('span', { className: `app ${s.app}`, textContent: appTag(s), title: 'The app this session is from' }));
   row.append(sub);
   return row;
 }
@@ -389,7 +407,11 @@ function setMsg(text, err) { $('msg').textContent = text; $('msg').className = '
 // ---- header -----------------------------------------------------------------------------------------------------
 
 function renderHeader() {
-  $('source').replaceChildren(...state.sources.map((s) => el('option', { value: s.id, textContent: s.label, selected: s.id === state.sourceId })));
+  const counts = new Map();
+  for (const s of state.sessions) if (s.hasTranscript && !s.archived) counts.set(s.sourceId, (counts.get(s.sourceId) || 0) + 1);
+  $('source').replaceChildren(
+    el('option', { value: 'all', textContent: 'All apps', selected: showSource === 'all' }),
+    ...state.sources.map((s) => el('option', { value: s.id, textContent: `${s.label} (${counts.get(s.id) || 0})`, selected: s.id === showSource })));
   if (document.activeElement !== $('hours')) $('hours').value = state.suggestHours;
   const o = state.office;
   $('odot').className = 'dot' + (o.running ? ' on' : '');
@@ -397,8 +419,8 @@ function renderHeader() {
   $('open').disabled = $('stop').disabled = !o.running;
 }
 
-async function load(sourceId) {
-  state = await api('/api/state' + (sourceId ? `?source=${encodeURIComponent(sourceId)}` : ''));
+async function load() {
+  state = await api('/api/state');
   buildModel();
   renderHeader(); render(); preview();
 }
@@ -406,7 +428,7 @@ async function load(sourceId) {
 /** Every few seconds: new statuses and times, without touching what you are editing. */
 async function refresh() {
   try {
-    const next = await api(`/api/state?source=${encodeURIComponent(state.sourceId)}`);
+    const next = await api('/api/state');
     state = next;
     const byId = new Map(state.sessions.map((s) => [s.id, s]));
     for (const s of state.sessions) {
@@ -420,15 +442,16 @@ async function refresh() {
   } catch { /* the server is restarting */ }
 }
 
-$('source').onchange = () => load($('source').value);
+$('source').onchange = () => { showSource = $('source').value; render(); };
 $('archived').onchange = () => { showArchived = $('archived').checked; render(); };
 $('hours').onchange = async () => {
   await api('/api/settings', { suggestHours: +$('hours').value });
-  state = await api(`/api/state?source=${encodeURIComponent(state.sourceId)}`);
+  state = await api('/api/state');
   render();
 };
-$('suggest').onclick = () => { for (const s of state.sessions) model.members.get(s.id).checked = s.suggested; render(); schedulePreview(); };
-$('none').onclick = () => { for (const m of model.members.values()) m.checked = false; render(); schedulePreview(); };
+// (with one app shown, these act on its sessions only)
+$('suggest').onclick = () => { for (const s of state.sessions) if (visible(s)) model.members.get(s.id).checked = s.suggested; render(); schedulePreview(); };
+$('none').onclick = () => { for (const s of state.sessions) if (visible(s)) model.members.get(s.id).checked = false; render(); schedulePreview(); };
 $('apply').onclick = async () => {
   $('apply').disabled = true; setMsg('Starting the office…');
   try {

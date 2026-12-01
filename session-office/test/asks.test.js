@@ -76,10 +76,12 @@ test('asks: looked up from a log, left at the reception, handed over (and its an
   const [, , viaDesk, direct] = asks.snapshot();
   assert.deepEqual([viaDesk.status, direct.status], ['waiting', 'waiting']);
   assert.deepEqual(calls.map((c) => c.tools), [['ToolSearch', 'ListAgents', 'SendMessage'], ['ToolSearch', 'ListAgents', 'SendMessage']]);
-  assert.match(calls[0].prompt, /named exactly "Reception \(office front desk\)"/);
+  // to the session itself when it is open, else through the reception, else the manager
+  assert.match(calls[0].prompt, /1\. To "Checkout redesign":[\s\S]*2\. To "Reception \(office front desk\)":[\s\S]*3\. To "Head office \(manager\)":/);
+  assert.ok(calls[0].prompt.includes(`<<<MESSAGE 1\n${tagOf(viaDesk.id)} From the user, typed in the office:\nRerun it on staging\nMESSAGE 1>>>`));
   assert.ok(calls[0].prompt.includes(`${tagOf(viaDesk.id)} A hand-over the user typed in the office (session-office), for the session "Checkout" (\`local_d\`)`));
-  assert.match(calls[1].prompt, /named exactly "Head office \(manager\)"/);
-  assert.ok(!calls[1].prompt.includes('A hand-over'), 'a staff session gets the question itself');
+  assert.match(calls[1].prompt, /1\. To "Head office \(manager\)":/);
+  assert.ok(!calls[1].prompt.includes('2. To') && !calls[1].prompt.includes('A hand-over'), 'a staff session gets the question itself');
 
   // its answer: what the session says after the tagged message, until its turn ends
   asks.watch('local_d', line({ type: 'assistant', message: { content: [{ type: 'text', text: 'not this' }], stop_reason: 'end_turn' } }));
@@ -88,15 +90,22 @@ test('asks: looked up from a log, left at the reception, handed over (and its an
     line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Rerunning.' }, { type: 'tool_use', name: 'Bash', input: {} }] } }) +
     line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done: 38 spots.' }], stop_reason: 'end_turn' } }));
   const answered = asks.snapshot().find((a) => a.id === viaDesk.id);
-  assert.deepEqual([answered.status, answered.answer], ['answered', 'Rerunning.\n\nDone: 38 spots.']);
+  assert.deepEqual([answered.status, answered.answer], ['answered', 'Done: 38 spots.']); // the note before its step is left out
   // kept across a restart
-  assert.equal(make('asks.json').snapshot().find((a) => a.id === viaDesk.id).answer, 'Rerunning.\n\nDone: 38 spots.');
+  assert.equal(make('asks.json').snapshot().find((a) => a.id === viaDesk.id).answer, 'Done: 38 spots.');
 
-  // without a reception, a hand-over to a project session cannot be delivered
-  const alone = make('a2.json');
+  // with no one open to take it, nothing is sent, and the box says what to open
+  const closed = new Asks({ file: path.join(dir, 'a2.json'), dir: path.join(dir, 'runs'), run: async () => ({ ok: true, text: 'none' }), guard: (p) => p });
+  closed.ingest([{ to: 'Checkout', text: 'Go', mode: 'handover' }], members);
+  await Promise.all(closed.pump(ctx));
+  const notSent = closed.snapshot()[0];
+  assert.equal(notSent.status, 'failed');
+  assert.match(notSent.answer, /^Checkout is not open in the Claude desktop app, and neither is Reception nor Manager, so nothing was sent\./);
+  // without a reception, a hand-over still goes to the session itself
+  const alone = make('a4.json');
   alone.ingest([{ to: 'Checkout', text: 'Go', mode: 'handover' }], members.slice(0, 1));
   await Promise.all(alone.pump({ ...ctx, members: members.slice(0, 1) }));
-  assert.match(alone.snapshot()[0].answer, /No one sits at the reception/);
+  assert.equal(alone.snapshot()[0].status, 'waiting');
   // a run cut off by a restart is marked failed, not left thinking
   fs.writeFileSync(path.join(dir, 'a3.json'), JSON.stringify({ asks: [{ id: 'abcdef12', to: 'Checkout', text: 'x', mode: 'look', status: 'reading' }] }));
   assert.equal(make('a3.json').snapshot()[0].status, 'failed');
@@ -124,12 +133,41 @@ test('asks: a quick session answering before the run that sent the question is d
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('asks: a ChatGPT thread can be looked up, but not handed anything, and the reception does not suggest it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'so-asks-'));
+  const rollout = path.join(dir, 'rollout.jsonl');
+  // a Codex rollout: its user message and reply, as the reader's condensed conversation shows them
+  fs.writeFileSync(rollout,
+    line({ timestamp: '2026-01-02T10:00:00Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Plot the counts' }] } }) +
+    line({ timestamp: '2026-01-02T10:01:00Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Saved counts.png' }] } }));
+  const members = [
+    { id: 't1', dirName: 'Plots', groupLabel: 'Lab', src: rollout, kind: 'codex', app: 'ChatGPT', canMessage: false },
+    { id: 'local_r', dirName: 'Reception', groupLabel: 'Reception', role: 'reception', src: rollout },
+  ];
+  const calls = [];
+  const run = async (o) => { calls.push(o); return { ok: true, text: /reception/.test(o.prompt) ? 'Plots made it.\nHAND OVER TO: Plots' : 'counts.png' }; };
+  const asks = new Asks({ file: path.join(dir, 'asks.json'), dir: path.join(dir, 'runs'), run, guard: (p) => p });
+  asks.ingest([{ to: 'Plots', text: 'Where is the plot?' }, { to: 'Plots', text: 'Redo it', mode: 'handover' }, { to: RECEPTION, text: 'Who plotted?' }], members);
+  await Promise.all(asks.pump({ members, sessions: new Map(), directory: '', asksFile: path.join(dir, 'asks.json') }));
+  const [look, hand, desk] = asks.snapshot();
+  assert.equal(look.status, 'answered');
+  assert.match(fs.readFileSync(path.join(dir, 'runs', look.id, 'conversation.md'), 'utf8'), /The user[\s\S]*Plot the counts[\s\S]*ChatGPT: Saved counts\.png/);
+  assert.equal(hand.status, 'failed');
+  assert.match(hand.answer, /^Plots is a ChatGPT thread: the office can read it \(Look it up\) but cannot send it messages/);
+  assert.ok(!calls.some((c) => c.tools.includes('SendMessage')), 'nothing is sent');
+  assert.equal(desk.handTo, null, 'the reception does not hand anything to a thread that cannot take it');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('asks: what the runs are told', () => {
   const p = lookPrompt({
     text: 'Where is the figure?', member: { dirName: 'Sim', groupLabel: 'ML', src: 'C:/t.jsonl' },
     session: { title: 'Sim (tree)', cwd: '/n/home', remote: true }, digestPath: 'C:/d.md',
   });
-  assert.match(p, /"Sim" \(desktop title "Sim \(tree\)", room ML, folder \/n\/home, runs on a cluster over SSH\)/);
+  assert.match(p, /"Sim" \(a Claude desktop session, titled "Sim \(tree\)", room ML, folder \/n\/home, runs on a cluster over SSH\)/);
+  const codex = lookPrompt({ text: 'q', member: { dirName: 'Notes', groupLabel: 'Lab', src: 'C:/r.jsonl', kind: 'codex', app: 'ChatGPT' }, session: { title: 'Notes' }, digestPath: 'd' });
+  assert.match(codex, /a Codex thread in the ChatGPT desktop app/);
+  assert.match(codex, /Its full log, a Codex rollout/);
   assert.match(p, /\n\nQuestion: Where is the figure\?\n\n/);
   assert.ok(!/project folder/.test(p), 'no folder to read for a session on the cluster');
   assert.match(receptionPrompt({ text: 'hi', directoryPath: 'd.md', digestsDir: 'c' }), /HAND OVER TO: <the session's name/);
@@ -139,5 +177,5 @@ test('asks: what the runs are told', () => {
   const relay = relayMessage('ab12cd', 'Sim', 'local_s', 'Go on', 'C:/asks.json');
   assert.match(relay, /^\[office ask ab12cd\] A hand-over/);
   assert.match(relay, /\n\n\[office ask ab12cd\] From the user, typed in the office:\nGo on$/);
-  assert.match(sendPrompt('Reception', 'MSG'), /<<<MESSAGE\nMSG\nMESSAGE>>>/);
+  assert.match(sendPrompt([{ title: 'Reception', message: 'MSG' }]), /1\. To "Reception":\n<<<MESSAGE 1\nMSG\nMESSAGE 1>>>/);
 });

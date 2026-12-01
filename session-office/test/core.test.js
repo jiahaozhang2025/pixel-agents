@@ -153,22 +153,24 @@ test('layout: furniture never overlaps or leaves the floor; every cubicle its ow
   assert.ok(coll.some((x) => x.kind === 'wall') && coll.some((x) => x.kind === 'floor'));
   assert.equal(new Set(coll.map(collectionKey)).size, coll.length);
   // the head office and the reception
-  for (const t of ['SO_HEAD_DESK_TOP', 'SO_HEAD_DESK_SIDE', 'SO_EXEC_CHAIR_R', 'SO_BIG_TV', 'SO_RECEPTION_DESK', 'SO_DOORS_8', 'SO_FACADE_lobby_12', 'LARGE_PLANT', 'DOUBLE_BOOKSHELF']) {
+  for (const t of ['SO_HEAD_DESK_TOP', 'SO_HEAD_DESK_SIDE', 'SO_EXEC_CHAIR', 'SO_BIG_TV', 'SO_RECEPTION_DESK', 'SO_DOORS_8', 'SO_FACADE_lobby_12', 'LARGE_PLANT', 'DOUBLE_BOOKSHELF']) {
     assert.ok(furniture.some((f) => f.type === t), `${t}`);
   }
-  // the head's desk: no partitions round it; its long side right against the platform under the window, its wing
-  // turning down from its right end; the head's chair inside the turn, the wing (with the computer) to its right and
-  // nothing above it, so that the head faces the wing and the door
+  // the head's desk: no partitions round it; an L with its corner at the bottom right: its long side across the room
+  // (a walk between it and the front of the wide part), its wing rising from its right end along the right-hand wall
+  // to the platform; the head's chair inside the corner, the long side right below it and nothing above it, so that
+  // the head faces the room; the computer on the long side beside the chair
   const head = room('Head office'), byUid = (u) => furniture.find((f) => f.uid === u);
   const top = byUid('so-head-desk'), wing = byUid('so-head-desk-wing'), chair = byUid('so-head-seat'), pc = byUid('so-head-pc');
+  const ledge = byUid('so-ledge-head');
   assert.ok(!furniture.some((f) => /PARTITION/.test(f.type) && f.col > head.x && f.col < head.x + head.w && f.row < head.y + head.h));
-  assert.equal(top.row, byUid('so-ledge-head').row + 2, 'the long side right below the window');
-  assert.equal(wing.row, top.row);
+  assert.equal(wing.row, ledge.row + 2, 'the wing from the platform down');
+  assert.equal(top.row + 2, wing.row + 4, 'the long side ends where the wing does: the corner at the bottom');
   assert.equal(wing.col, top.col + 7, 'the wing at the right end');
   assert.equal(wing.col + 2, head.x + head.w - 1, 'the wing along the right-hand wall');
-  assert.deepEqual([chair.col + 1, chair.row >= top.row + 2 && chair.row <= top.row + 3], [wing.col, true]);
-  assert.ok(chair.row > top.row + 2, 'nothing of the desk above the chair');
-  assert.ok(pc.col >= wing.col && pc.row <= chair.row && pc.row + 1 >= chair.row, 'the computer on the wing, by the chair');
+  assert.deepEqual([chair.col + 1, chair.row + 1], [wing.col, top.row], 'the chair inside the corner');
+  assert.ok(chair.row > ledge.row + 1, 'nothing of the desk above the chair');
+  assert.ok(pc.type === 'PC_BACK' && pc.col === chair.col - 1 && pc.row === chair.row, 'the computer beside the chair');
   // the reception laid out evenly: each left-hand piece mirrored by its right-hand one about the room's middle
   const lobby = room('Reception'), mid2 = 2 * lobby.x + lobby.w;
   const width = { DOUBLE_BOOKSHELF: 2, COFFEE_TABLE: 2, LARGE_PLANT: 2 };
@@ -180,12 +182,20 @@ test('layout: furniture never overlaps or leaves the floor; every cubicle its ow
     assert.equal(f.row, g.row);
   }
   const brk = room('Break room');
-  assert.ok(!furniture.some((f) => f.type === 'SO_ARCADE'), 'no arcade cabinet');
-  for (const t of ['SO_POOL_TABLE', 'SO_FOOSBALL', 'SO_DARTBOARD', 'SO_PINBALL', 'SO_JUKEBOX', 'SO_NEON_SIGN',
+  assert.ok(!furniture.some((f) => /^SO_(ARCADE|PINBALL|JUKEBOX|NEON_SIGN)$/.test(f.type)), 'no arcade games');
+  for (const t of ['SO_AQUARIUM', 'SO_POOL_TABLE', 'SO_FOOSBALL', 'SO_DARTBOARD',
     'SO_PINGPONG', 'SO_TREADMILL', 'SO_VENDING', 'SO_WATER_COOLER']) {
     assert.ok(furniture.some((f) => f.type === t && f.col > brk.x && f.col < brk.x + brk.w), `${t} in the break room`);
   }
   assert.ok(!furniture.some((f) => /^so-lounge-/.test(f.uid) || /^SO_(FIREPLACE|COFFEE_BAR|BEANBAG)/.test(f.type)), 'no lounge');
+  // photos on two partitions only, those of the right-hand cubicles of the front row's first block; dolls on the
+  // lower one's top rail, and a bunny on the desk below it
+  const pinned = furniture.filter((f) => /^SO_PARTITION_(PHOTOS|DOLLS)/.test(f.type)).sort((a, b) => a.row - b.row);
+  assert.deepEqual(pinned.map((f) => f.type), ['SO_PARTITION_PHOTOS_R', 'SO_PARTITION_DOLLS_R']);
+  const front = furniture.filter((f) => /^SO_PARTITION_/.test(f.type) && f.row >= pinned[0].row);
+  assert.ok(pinned.every((f) => f.col === pinned[0].col) && !front.some((f) => f.col < pinned[0].col - 7), 'the first block');
+  const bunny = furniture.find((f) => f.type === 'SO_DOLL_BUNNY');
+  assert.ok(bunny && bunny.row === pinned[1].row + 2 && bunny.col === pinned[1].col + 1, 'the bunny on the desk below the dolls');
   assert.ok(layout.carpetTiles.some(Boolean) && layout.pets.length === 2);
   assert.deepEqual(buildLayout(ROOMS).layout, layout, 'the same rooms are furnished the same way');
 });
@@ -216,7 +226,7 @@ test('layout: the staff: the manager in the head\'s chair (its office its own), 
   assert.equal(desk.id, 'front');
   assert.deepEqual(building.staff.map((s) => s.role).sort(), ['head', 'reception']);
   const at = (s) => furniture.find((f) => f.col === s.col && f.row === s.row && /CHAIR/.test(f.type));
-  assert.equal(at(head).type, 'SO_EXEC_CHAIR_R', 'the manager in the head\'s chair');
+  assert.equal(at(head).type, 'SO_EXEC_CHAIR', 'the manager in the head\'s chair');
   assert.equal(at(desk).type, 'CUSHIONED_CHAIR_FRONT');
   const counter = furniture.find((f) => f.type === 'SO_RECEPTION_DESK');
   assert.ok(desk.row === counter.row - 1 && desk.col > counter.col && desk.col < counter.col + 6, 'the receptionist behind the counter');

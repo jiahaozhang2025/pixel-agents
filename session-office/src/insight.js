@@ -328,7 +328,8 @@ export class Insight {
       }
       agents[m.dirName] = {
         state: st.state, since: st.since || 0, summary,
-        title: s?.title ?? m.dirName, room: m.groupLabel, role: m.role ?? null, where: s?.remote ? 'on the cluster (SSH)' : 'on this PC',
+        title: s?.title ?? m.dirName, room: m.groupLabel, roomColor: m.groupColor ?? null, role: m.role ?? null, where: s?.remote ? 'on the cluster (SSH)' : 'on this PC',
+        app: m.app ?? 'Claude', canMessage: m.canMessage !== false, openUrl: m.openUrl ?? null,
         step, plan: t.plan.slice(0, PLAN_MAX).map((x) => ({ text: shorten(x.text, 70), status: x.status })),
         recent: t.recent.map((x) => x.text).reverse(), prompt: shorten(t.prompt, 220),
         note: shorten(s?.detail ?? '', 260), needs: shorten(s?.needsAction ?? '', 200), recap: shorten(s?.recap ?? '', 260),

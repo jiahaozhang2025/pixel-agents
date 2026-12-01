@@ -37,6 +37,12 @@ The user can type a question to you in the office itself. It reaches you as a me
 - Answer it in this session as you would answer the user. The office reads your answer from this session's log and
   shows it to the user, so do not reply to the sender with SendMessage.
 
+When the reception is not open in the desktop app, a question the user hands to another session can come to you to
+pass on instead: its first paragraph says it is "A hand-over ... for the session" and names that session and its id.
+Check `runtime\asks.json` as above (the ask has the status "sending" or "waiting"), then pass the message below that
+first paragraph to the session with SendMessage, `to` set to the id it names, word for word, the tag included. Do not
+answer it yourself, and do not wait for the reply: the office reads it from that session's log.
+
 ## Limits
 
 - Do not edit files or run commands that change anything. The sessions do the work.

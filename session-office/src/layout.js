@@ -10,17 +10,17 @@
 // by side share the partition between them, and those along the back wall stand right against the long platform under
 // its windows (plants and things on it, curtains tied back at the windows' sides), those across the corridor right
 // against the front wall. Each cubicle is a desk against the block's outer partition (a shelf of odds and ends on it),
-// a monitor and an office chair, one partition between it and the next. A group with more than four sessions takes as
-// many blocks as it needs, side by side, in place of the empty ones. Sessions sit in the order of their session tree
-// (the desktop app's sub-sessions after the session that started them), from the back. The group's name is on a sign
-// over its window, or (the front row) on the outer wall below it.
+// a monitor, a desk lamp and an office chair, one partition between it and the next. A group with more than four
+// sessions takes as many blocks as it needs, side by side, in place of the empty ones. Sessions sit in the order of
+// their session tree (the desktop app's sub-sessions after the session that started them), from the back. The group's
+// name is on a sign over its window, or (the front row) on the outer wall below it.
 //
-// The head office has the head's desk under its window: a plain mahogany desk, one height all round, along the
-// platform and turning down along its right-hand wall, the computer on that side (toward the door); and by its door a
-// couch and a big TV; the manager's session, when there is one, sits in the head's chair and has the office to itself.
+// The head office has the head's desk: a plain mahogany desk, one height all round, an L with its corner at the
+// bottom right (its long side across the room, its wing rising along the right-hand wall), the head's chair inside the
+// corner facing the room; and by its door a couch and a big TV; the manager's session, when there is one, sits in the head's chair and has the office to itself.
 // The reception is laid out round a moss wall with the counter in front of it, the receptionist's session behind it
 // (see below). What
-// there is to do off work is in the break room (pool, foosball, darts, pinball, a jukebox, ping-pong,
+// there is to do off work is in the break room (a fish tank, pool, foosball, darts, ping-pong,
 // treadmills, dumbbells, a yoga mat). Every room has the same wooden floor, every wall the same deep brown boards. Every cubicle is its own Pixel Agents Area, so each session gets its own seat (areaMappings: the folder
 // a character is named after -> its cubicle's Area).
 import { PROP_FOOT } from './props.js';
@@ -39,7 +39,7 @@ const LOBBY_W = 12, HEAD_W = 11, BREAK_W = 11;
 const CORRIDOR = 2;             // between the two rows of blocks; the alleys and their turns into it are as wide
 const VACANT_BLOCKS = 2;
 const VACANT_COLOR = '#a0a8b8';
-const HEAD_COLOR = '#d8b46a', RECEPTION_COLOR = '#7cc8a8';   // the staff's Areas (the head's matches its sign)
+export const HEAD_COLOR = '#d8b46a', RECEPTION_COLOR = '#7cc8a8';   // the staff's Areas (the head's matches its sign)
 // the floor: the same wood in every room (the office build's narrow walnut planks, pattern 10), darker than the desks
 // and partitions and of another wood than they are
 const FLOOR = { tile: 10, color: { h: 24, s: 34, b: -28, c: 0 } };
@@ -61,7 +61,7 @@ const FURN = {
   ...PROP_FOOT,
 };
 const POTTED = ['PLANT', 'PLANT_2', 'CACTUS', 'SO_MONSTERA', 'SO_FLOWERS'];
-const PANELS = [['PLAIN', 3], ['PHOTOS', 2], ['COAT', 1]];
+const PANELS = [['PLAIN', 5], ['COAT', 1]];
 
 export const GROUP_COLORS = ['#e8915a', '#5aa9e8', '#7cc87a', '#c58be0', '#e8c65a', '#5ad1c4', '#e86a7a', '#a0a8b8'];
 
@@ -97,7 +97,7 @@ function blockedTiles(furniture, dimsOf) {
   return out;
 }
 
-const SEATS = /^(CUSHIONED_BENCH|CUSHIONED_CHAIR_(FRONT|BACK)|SO_CHAIR_[LR]|SO_EXEC_CHAIR_R|SO_BEANBAG_[RBY]|SO_BAR_STOOL)$/;
+const SEATS = /^(CUSHIONED_BENCH|CUSHIONED_CHAIR_(FRONT|BACK)|SO_CHAIR_[LR]|SO_EXEC_CHAIR(_R)?|SO_BEANBAG_[RBY]|SO_BAR_STOOL)$/;
 /** The footprint of what this module places: its table, and the ledges (n wide, blocking their lower row). */
 const dimsOf = (type) => FURN[type] ?? (/^SO_LEDGE_(\d+)_\d$/.test(type) ? [+type.split('_')[2], 2, 1] : null);
 
@@ -302,8 +302,7 @@ function build(rooms, { revision = 1, vacant: spare, fun, staff = {} }) {
   const win = (a, z) => { for (let c = a; c <= z; c++) outer[c] = 'win'; };
   win(HX + 1, HX + HEAD_W - 2);
   for (const r of top) win(r.x + 1, r.x + BW - 2);
-  // the break room's window leaves its wall free at the left for the neon sign
-  if (fun) win(XE + 4, XE + breakW - 1);
+  if (fun) win(XE + 2, XE + breakW - 1);
   const ledge = (c, w, key, v) => put(`so-ledge-${key}`, piece('ledge', w, v), c, y1 - 1, { dims: [w, 2, 1] });
   ledge(X0, P * BW, 'open', 0);
   ledge(HX, HEAD_W, 'head', 1);
@@ -338,12 +337,20 @@ function build(rooms, { revision = 1, vacant: spare, fun, staff = {} }) {
       const deskTop = upper ? r.top + CUBE * u : r.top + CUBE * u + 1;
       const panelRow = upper ? deskTop + 2 : deskTop - 1;
       for (const rightSide of [false, true]) {
-        const n = 2 * k + (rightSide ? 1 : 0), person = r.people[n], kind = ['A', 'B', 'C'][Math.floor(r.rng() * 3)];
+        const n = 2 * k + (rightSide ? 1 : 0), person = r.people[n];
+        // the cubicles with photos pinned up: the right-hand ones of the first block in the front row; the lower one,
+        // by the outer wall, has dolls on its partition and a bunny on its desk (which is kept tidy for it)
+        const photos = !upper && r.x === X0 && rightSide, dolls = photos && u === SIDE - 1;
+        const kind = dolls ? (r.rng(), 'A') : ['A', 'B', 'C'][Math.floor(r.rng() * 3)];
         const deskCol = rightSide ? bx + BW - 2 : bx, chairCol = rightSide ? bx + BW - 3 : bx + 2;
         put(`so-${r.i}-desk-${n}`, `SO_CUBE_DESK_${kind}${rightSide ? '_R' : ''}`, deskCol, deskTop);
         put(`so-${r.i}-pc-${n}`, rightSide ? 'SO_MONITOR_R_OFF' : 'SO_MONITOR_L_OFF', rightSide ? bx + BW - 1 : bx, deskTop);
+        // the desk lamp in the desk's back corner by the chair (lit after dusk while someone sits here)
+        put(`so-${r.i}-lamp-${n}`, rightSide ? 'SO_DESK_LAMP_R' : 'SO_DESK_LAMP', rightSide ? deskCol : deskCol + 1, deskTop);
         put(`so-${r.i}-seat-${n}`, rightSide ? 'SO_CHAIR_R' : 'SO_CHAIR_L', chairCol, deskTop);
-        put(`so-${r.i}-panel-${n}`, `SO_PARTITION_${pick(r.rng, PANELS)}${rightSide ? '_R' : ''}`, rightSide ? bx + BW - 3 : bx, panelRow - 1);
+        const panel = pick(r.rng, PANELS);
+        put(`so-${r.i}-panel-${n}`, `SO_PARTITION_${dolls ? 'DOLLS' : photos ? 'PHOTOS' : panel}${rightSide ? '_R' : ''}`, rightSide ? bx + BW - 3 : bx, panelRow - 1);
+        if (dolls) put(`so-${r.i}-doll-${n}`, 'SO_DOLL_BUNNY', rightSide ? deskCol : deskCol + 1, deskTop);
         // the return of the partition below the cubicle (or of the block's foot, against the outer wall) up along the
         // aisle to the chair
         const byWall = !upper && u === SIDE - 1;
@@ -359,22 +366,23 @@ function build(rooms, { revision = 1, vacant: spare, fun, staff = {} }) {
     if (!upper) put(`so-${r.i}-foot`, 'SO_CUBE_FOOT', bx, r.top + BLOCK_H - 1);
   }
 
-  // the head office: under the window the head's desk, a plain mahogany desk one height all round, along the platform
-  // and turning down along the right-hand wall; the head's leather chair inside the turn, toward the computer on the
-  // wing (and the door); by the door, in the narrower part, a couch facing a big TV
+  // the head office: the head's desk, a plain mahogany desk one height all round, an L with its corner at the bottom
+  // right: its long side across the room (a walk in front of it) and its wing rising along the right-hand wall; the
+  // head's leather chair inside the corner, behind the long side, facing the room, the computer beside it; by the door,
+  // in the narrower part, a couch facing a big TV
   {
     const hx = HX, hy = y1;
     hangSign(sign('head', 'Head office', '#d8b46a', hx, hx + HEAD_W - 1, 'tall'), y1 - TALL, TALL);
     rug(hx + 1, hy + 1, HEAD_W - 1, 5, 2, { h: 150, s: 30, b: -36, c: 0 }, { h: 45, s: 55, b: 0, c: 0 });
-    put('so-head-desk', 'SO_HEAD_DESK_TOP', hx + 2, hy + 1);
+    put('so-head-desk', 'SO_HEAD_DESK_TOP', hx + 2, hy + 3);
     put('so-head-desk-wing', 'SO_HEAD_DESK_SIDE', hx + 9, hy + 1);
-    put('so-head-pc', 'SO_MONITOR_R_OFF', hx + 10, hy + 3);
-    put('so-head-seat', 'SO_EXEC_CHAIR_R', hx + 8, hy + 4);
+    put('so-head-pc', 'PC_BACK', hx + 7, hy + 2);
+    put('so-head-seat', 'SO_EXEC_CHAIR', hx + 8, hy + 2);
     // the manager's own office once a session sits at the head's desk (no one else takes a break in it)
     if (staff.head) {
       mark(hx, hy, HEAD_W, wideH, 'Head office');
       mark(hx, c0 - 1, HEAD_W - 2, narrowH, 'Head office');
-      sit(staff.head, 'head', 'Head office', HEAD_COLOR, hx + 8, hy + 4);
+      sit(staff.head, 'head', 'Head office', HEAD_COLOR, hx + 8, hy + 2);
     }
     // the narrower part (its last row is behind the front wall, as seen)
     const ty = c0 - 1;
@@ -383,7 +391,7 @@ function build(rooms, { revision = 1, vacant: spare, fun, staff = {} }) {
       ['SOFA_BACK', hx + 3, ty + 4], ['COFFEE', hx + 4, ty + 3]]) put(`so-head-lounge-${t}-${c}`, t, c, rr, { decor: true });
     rug(hx + 2, ty + 1, 4, 4, 1, { h: 210, s: 25, b: -35, c: 0 });
     for (const [q, t, c, rr] of [[0, 'SO_MONSTERA', hx, hy], [1, 'SO_FLOOR_LAMP', hx, hy + 3],
-      [2, 'SO_AQUARIUM', hx, ty], [3, 'SO_FLOOR_LAMP', hx, ty + 2], [4, 'PLANT', hx, ty + 3], [5, 'SO_FLOWERS', hx + 6, ty + 3],
+      [3, 'SO_FLOOR_LAMP', hx, ty + 2], [4, 'PLANT', hx, ty + 3], [5, 'SO_FLOWERS', hx + 6, ty + 3],
     ]) put(`so-head-decor-${q}`, t, c, rr, { decor: true });
   }
 
@@ -431,16 +439,15 @@ function build(rooms, { revision = 1, vacant: spare, fun, staff = {} }) {
       [2, 'SO_FLOWERS', rx + 1, b - 2], [3, 'SO_FLOWERS', rx + W - 2, b - 2]]) put(`so-lobby-decor-${q}`, t, c, rr, { decor: true });
   }
 
-  // the break room (wide by its window, narrower by its door): along its back wall a games corner (a pinball machine
-  // and a jukebox under a neon PLAY sign), a plant, the snack machine and the water cooler, a dartboard
-  // on the wall at the far end; a pool table on a rug in the middle and a foosball table beside it; by the door a
+  // the break room (wide by its window, narrower by its door): along its back wall a fish tank, a plant, the snack
+  // machine and the water cooler, a dartboard on the wall at the far end; a pool table on a rug in the middle and a foosball table beside it; by the door a
   // ping-pong table and a little gym (two treadmills, a yoga mat, dumbbells). [key, type, column, row] from the room's
   // top left
   if (fun) {
     hangSign(sign('break', 'Break room', '#e8d8b0', XE + 1, XE + breakW, 'tall'), y1 - TALL, TALL);
     const n0 = c0 - 1 - y1;                               // the break room's narrower part's first row
     for (const [key, type, dc, dr] of [
-      ['neon', 'SO_NEON_SIGN', 0, -3], ['pinball', 'SO_PINBALL', 0, -1], ['jukebox', 'SO_JUKEBOX', 1, -1],
+      ['aquarium', 'SO_AQUARIUM', 0, -1],
       ['plant', 'SO_MONSTERA', 7, -1], ['vending', 'SO_VENDING', 8, -1], ['cooler', 'SO_WATER_COOLER', 9, -1],
       ['darts', 'SO_DARTBOARD', 10, -2], ['lamp', 'SO_FLOOR_LAMP', 10, 3],
       ['pool', 'SO_POOL_TABLE', 4, 2], ['foosball', 'SO_FOOSBALL', 1, 3],

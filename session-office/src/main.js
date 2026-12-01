@@ -1,6 +1,7 @@
-// session-office: a small window to choose which sessions of a Claude desktop app appear in a Pixel Agents office
-// and what they and their groups are called, then keeps the office in step with those sessions.
-// Towards the desktop app it is read-only: it reads session records and transcripts, and writes only under runtime/.
+// session-office: a small window to choose which sessions of your agent apps (the Claude desktop app, and Codex in the
+// ChatGPT desktop app; see sources.js) appear in a Pixel Agents office and what they and their groups are called,
+// then keeps the office in step with those sessions.
+// Towards the apps it is read-only: it reads their session lists and logs, and writes only under runtime/.
 //
 //   node src/main.js [--gui-port 4310] [--office-port 3100] [--no-window]      (npm start; npm run demo: demo.js)
 import { spawn } from 'node:child_process';
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { bodyOf, directoryText } from './directory.js';
 import { hookEvents } from './events.js';
 import { Insight, turnState } from './insight.js';
-import { buildLayout, GROUP_COLORS } from './layout.js';
+import { buildLayout, GROUP_COLORS, HEAD_COLOR, RECEPTION_COLOR } from './layout.js';
 import { Mirrors, linesBefore } from './mirror.js';
 import { uniqueNames } from './names.js';
 import { Office, bundledLayoutRevision, forgetSeats, writeAnswers, writeExtra, writeLayout, writeOfficeConfig } from './office.js';
@@ -23,7 +24,7 @@ import { writePropAssets } from './props.js';
 import { writeSignAssets } from './signs.js';
 import { piecesNamed, writeWallAssets } from './walls.js';
 import { forgetEdits, withYourEdits } from './edits.js';
-import { detectSources, indexTranscripts, mtimeOf, readSessions, transcriptOf } from './sources.js';
+import { appOf, detectSources, mtimeOf, sessionsById, toClaudeOf } from './sources.js';
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 /** The staff "groups" of the setup window: a session put in one sits at the head's desk or the reception counter. */
@@ -40,64 +41,106 @@ let settings = { suggestHours: 24, selection: null };
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch { /* first run */ }
 const saveSettings = () => fs.writeFileSync(ownPath(SETTINGS_FILE), JSON.stringify(settings, null, 1));
 
-let applied = null;          // { source, members: [{ id, fileId, src, dirName, groupLabel }] }
+let applied = null;          // { sources, members: [{ id, sourceId, kind, app, canMessage, openUrl, fileId, src, dirName, groupLabel }] }
 const adopted = new Set();   // mirror paths the office has been told about
 const lastSummary = new Map();
 let busy = '';
 
-const sourceById = (id) => { const all = detectSources(); return all.find((s) => s.id === id) ?? all[0] ?? null; };
-
 // ---- what the window shows --------------------------------------------------------------------------------------
 
-function snapshot(sourceId) {
-  const sources = detectSources(), src = sources.find((s) => s.id === sourceId) ?? sources[0];
+/** Every app's sessions, most recently active first, each saying which source (app and account) it is from. */
+function snapshot() {
+  const sources = detectSources();
   const base = {
-    sources: sources.map(({ id, label }) => ({ id, label })), suggestHours: settings.suggestHours, colors: GROUP_COLORS,
+    sources: sources.map(({ id, label, app }) => ({ id, label, app })), suggestHours: settings.suggestHours, colors: GROUP_COLORS,
     selection: settings.selection, busy,
     office: { running: office.running, url: office.running ? office.url() : '', error: office.error, members: applied?.members.length ?? 0 },
   };
-  if (!src) return { ...base, sourceId: null, sessions: [] };
-  const idx = indexTranscripts(src.projectsDir), now = Date.now(), hours = settings.suggestHours;
-  const sessions = readSessions(src).map((s) => {
-    const t = transcriptOf(s, idx), wrote = t ? mtimeOf(t.path) : 0;
-    return {
-      id: s.id, title: s.title, cwd: s.cwd, parentId: s.parentId, archived: s.archived, remote: s.remote, turns: s.turns,
-      lastActivityAt: Math.max(s.lastActivityAt, wrote), status: s.status, detail: s.detail, needsAction: s.needsAction,
-      recap: s.recap, hasTranscript: !!t, activeNow: !!t && now - wrote < 90_000,
-      suggested: !s.archived && !!t && now - Math.max(s.lastActivityAt, wrote) < hours * 3600e3,
-    };
-  });
-  return { ...base, sourceId: src.id, sessions };
+  const now = Date.now(), hours = settings.suggestHours, sessions = [];
+  for (const src of sources) {
+    const app = appOf(src), idx = app.index(src);
+    for (const s of app.sessions(src)) {
+      const t = app.transcript(s, idx), wrote = t ? mtimeOf(t.path) : 0;
+      sessions.push({
+        id: s.id, sourceId: src.id, app: app.name, canMessage: app.canMessage,
+        title: s.title, cwd: s.cwd, parentId: s.parentId, archived: s.archived, remote: s.remote, turns: s.turns,
+        lastActivityAt: Math.max(s.lastActivityAt, wrote), status: s.status, detail: s.detail, needsAction: s.needsAction,
+        recap: s.recap, hasTranscript: !!t, activeNow: !!t && now - wrote < 90_000,
+        suggested: !s.archived && !!t && now - Math.max(s.lastActivityAt, wrote) < hours * 3600e3,
+      });
+    }
+  }
+  sessions.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  // a conversation in two accounts' apps (the same id: one account took it over from the other) is listed once, from
+  // the account where it was active last (sorted that way, the first one met)
+  const listed = new Set();
+  return { ...base, sessions: sessions.filter((x) => !listed.has(x.id) && listed.add(x.id)) };
 }
 
+/** How much of the end of a log in another app's format the first copy takes (its records are bulkier). */
+const TRANSLATED_SEED_BYTES = 2 * 1024 * 1024;
+
 /**
- * selection: { sourceId, groups: [{ key, label, color }], members: [{ id, name, groupKey }] } in display order. A
- * member whose groupKey is one of STAFF's sits at the head's desk (the manager) or behind the reception counter, one
- * session each.
+ * selection: { groups: [{ key, label, color }], members: [{ id, sourceId, name, groupKey }] } in display order (a
+ * member without a sourceId, from before there were several apps, is from the selection's sourceId). A member whose
+ * groupKey is one of STAFF's sits at the head's desk (the manager) or behind the reception counter, one session each;
+ * only a session that can be messaged (the Claude desktop app's) can be staff, since the staff pass messages on.
  */
 function plan(selection) {
-  const src = sourceById(selection.sourceId);
-  if (!src) throw new Error('no Claude desktop app found on this PC');
-  const byId = new Map(readSessions(src).map((s) => [s.id, s])), idx = indexTranscripts(src.projectsDir);
+  const sources = detectSources();
+  if (!sources.length) throw new Error('no Claude or ChatGPT desktop app found on this PC');
+  const fallback = sources.find((x) => x.id === selection.sourceId) ?? sources[0];
+  const ctxs = new Map();      // source id -> { src, app, byId, idx }, read once each
+  const ctxOf = (id) => {
+    const src = sources.find((x) => x.id === id) ?? fallback;
+    if (!ctxs.has(src.id)) {
+      const app = appOf(src);
+      ctxs.set(src.id, { src, app, byId: new Map(app.sessions(src).map((x) => [x.id, x])), idx: app.index(src) });
+    }
+    return ctxs.get(src.id);
+  };
+  /**
+   * A selected member's session, its log and its app: null when it is gone or has no log on this PC. When the same
+   * conversation is in several accounts' apps (the same id), the copy active last, wherever it was ticked.
+   */
+  const resolve = (m) => {
+    let best = null;
+    for (const src of [sources.find((x) => x.id === (m.sourceId ?? fallback.id)) ?? fallback, ...sources]) {
+      const c = ctxOf(src.id), s = c.byId.get(m.id), t = s && c.app.transcript(s, c.idx);
+      if (!t) continue;
+      const at = Math.max(s.lastActivityAt ?? 0, mtimeOf(t.path));
+      if (!best || at > best.at) best = { at, s, t, c };
+    }
+    if (!best) return null;
+    const { s, t, c } = best;
+    return {
+      s, t,
+      from: { sourceId: c.src.id, kind: c.src.kind ?? 'claude', app: c.app.name, canMessage: c.app.canMessage, openUrl: c.app.openUrl?.(s.id, c.src) ?? null },
+    };
+  };
   const groupLabels = uniqueNames(selection.groups.map((g, i) => g.label?.trim() || `Group ${i + 1}`));
-  const rows = [], seen = new Set();
+  const rows = [], seen = new Set();          // one desk per conversation (its id) and per transcript
   for (const [key, { role, label }] of Object.entries(STAFF)) {
-    const m = selection.members.find((x) => x.groupKey === key);
-    const s = m && byId.get(m.id), t = s && transcriptOf(s, idx);
-    if (!t || seen.has(t.path)) continue;
-    seen.add(t.path);
-    rows.push({ id: s.id, name: m.name?.trim() || s.title, group: -1, role, roomLabel: label, fileId: t.id, src: t.path });
+    const m = selection.members.find((x) => x.groupKey === key), r = m && resolve(m);
+    if (!r || !r.from.canMessage || seen.has(r.t.path) || seen.has(r.s.id)) continue;
+    seen.add(r.t.path).add(r.s.id);
+    rows.push({ id: r.s.id, name: m.name?.trim() || r.s.title, group: -1, role, roomLabel: label, fileId: r.t.id, src: r.t.path, ...r.from });
   }
   selection.groups.forEach((g, gi) => {
     for (const m of selection.members.filter((x) => x.groupKey === g.key)) {
-      const s = byId.get(m.id), t = s && transcriptOf(s, idx);
-      if (!t || seen.has(t.path)) continue;        // one desk per transcript
-      seen.add(t.path);
-      rows.push({ id: s.id, name: m.name?.trim() || s.title, group: gi, fileId: t.id, src: t.path });
+      const r = resolve(m);
+      if (!r || seen.has(r.t.path) || seen.has(r.s.id)) continue;
+      seen.add(r.t.path).add(r.s.id);
+      rows.push({ id: r.s.id, name: m.name?.trim() || r.s.title, group: gi, fileId: r.t.id, src: r.t.path, ...r.from });
     }
   });
+  const byId = sessionsById([...ctxs.values()].map((c) => c.src), rows);
   const dirNames = uniqueNames(rows.map((r) => r.name));
-  const all = rows.map((r, i) => ({ ...r, dirName: dirNames[i], groupLabel: r.role ? r.roomLabel : groupLabels[r.group] }));
+  const staffColor = { head: HEAD_COLOR, reception: RECEPTION_COLOR };
+  const all = rows.map((r, i) => ({
+    ...r, dirName: dirNames[i], groupLabel: r.role ? r.roomLabel : groupLabels[r.group],
+    groupColor: r.role ? staffColor[r.role] : selection.groups[r.group]?.color ?? null,
+  }));
 
   // per room, the session tree as the desktop app records it: a session's parent is its nearest ancestor in the same
   // room (an archived or unticked session in between is skipped over)
@@ -115,10 +158,13 @@ function plan(selection) {
   const built = buildLayout(rooms, { revision: bundledLayoutRevision(), staff });
   const deskOf = new Map([...built.rooms.flatMap((r) => r.desks), ...built.staff].map((d) => [d.id, d]));
   const members = all.map((m) => ({ ...m, deskArea: deskOf.get(m.id).area, lead: deskOf.get(m.id).head }));
-  return { src, members, ...built };
+  return { sources: [...ctxs.values()].map((c) => c.src), members, ...built };
 }
 
-const wanted = () => applied.members.map((m) => ({ key: m.id, src: m.src, dirName: m.dirName, fileId: m.fileId }));
+const wanted = () => applied.members.map((m) => {
+  const translate = toClaudeOf(m.kind);
+  return { key: m.id, src: m.src, dirName: m.dirName, fileId: m.fileId, translate, seedBytes: translate ? TRANSLATED_SEED_BYTES : undefined };
+});
 
 async function apply(selection) {
   const p = plan(selection);
@@ -137,7 +183,7 @@ async function apply(selection) {
     mine.commit();
     writeOfficeConfig(Object.fromEntries(p.members.map((m) => [m.dirName, [m.deskArea]])), [SIGNS_DIR]);
     forgetSeats();
-    applied = { source: p.src, members: p.members };
+    applied = { sources: p.sources, members: p.members };
     adopted.clear();
     mirrors.clear();
     insight.tracks.clear();
@@ -179,10 +225,13 @@ const HISTORY_BYTES = 3 * 1024 * 1024;
  */
 function feedSeeds() {
   const ids = memberIds();
-  for (const { key, dest, src, start } of mirrors.seeded ?? []) {
+  for (const { key, dest, src, start, translate } of mirrors.seeded ?? []) {
     let text = '';
-    try { text = fs.readFileSync(dest, 'utf8'); } catch { continue; }
-    try { text = linesBefore(src, start, HISTORY_BYTES) + text; } catch { /* the source is busy: the copy alone */ }
+    try { text = fs.readFileSync(dest, 'utf8'); } catch { continue; }   // (a copy is in the transcript format already)
+    try {
+      const before = linesBefore(src, start, HISTORY_BYTES);
+      text = (translate ? translate(before) : before) + text;
+    } catch { /* the source is busy: the copy alone */ }
     insight.reset(key);
     insight.feed(key, text, ids, { seed: true });
   }
@@ -236,12 +285,13 @@ async function tick() {
 
 async function step() {
   ticks++;
-  const byId = new Map(readSessions(applied.source).map((s) => [s.id, s]));
+  const byId = sessionsById(applied.sources, applied.members);
   if (ticks % 10 === 0) {
-    // a /clear, or a remote CLI started again under a new id, starts a new transcript: follow the session to it
-    const idx = indexTranscripts(applied.source.projectsDir);
+    // a /clear, or a remote CLI started again under a new id (a Codex thread: a new rollout), starts a new
+    // transcript: follow the session to it
+    const idx = new Map(applied.sources.map((src) => [src.id, appOf(src).index(src)]));
     for (const m of applied.members) {
-      const s = byId.get(m.id), t = s && transcriptOf(s, idx);
+      const src = applied.sources.find((x) => x.id === m.sourceId), s = byId.get(m.id), t = s && src && appOf(src).transcript(s, idx.get(src.id));
       if (t && t.path !== m.src) {
         if (!m.previous) m.previous = { fileId: m.fileId, dest: mirrors.destOf({ dirName: m.dirName, fileId: m.fileId }) };
         m.src = t.path; m.fileId = t.id;
@@ -311,10 +361,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/') {
       return send(res, 200, fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8'), 'text/html; charset=utf-8');
     }
-    if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, snapshot(url.searchParams.get('source')));
+    if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, snapshot());
     if (req.method === 'POST' && url.pathname === '/api/preview') {
       const { rooms, members, building } = plan(await readBody(req));
-      return send(res, 200, { rooms, building, members: members.map(({ id, dirName, groupLabel, lead, role }) => ({ id, dirName, groupLabel, lead, role })) });
+      return send(res, 200, { rooms, building, members: members.map(({ id, dirName, groupLabel, lead, role, app }) => ({ id, dirName, groupLabel, lead, role, app })) });
     }
     if (req.method === 'POST' && url.pathname === '/api/apply') return send(res, 200, await apply(await readBody(req)));
     if (req.method === 'POST' && url.pathname === '/api/settings') {

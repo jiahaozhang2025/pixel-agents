@@ -21,7 +21,8 @@ export function directoryText(members, sessions, agents, now = Date.now()) {
     '# Office directory',
     '',
     'Every session in the office, by room. To ask one something, send it a message with SendMessage, `to` set to its id',
-    '(`local_…`). Its folder and title say what project it is; "now" and "last turn" say what it knows.',
+    '(`local_…`). Its folder and title say what project it is; "now" and "last turn" say what it knows. A ChatGPT thread',
+    '(Codex in the ChatGPT desktop app) cannot take messages: answer from its conversation, or tell the user to ask it there.',
   ];
   const rooms = new Map();
   const order = (m) => (m.role === 'head' ? 0 : m.role === 'reception' ? 1 : 2);
@@ -33,7 +34,8 @@ export function directoryText(members, sessions, agents, now = Date.now()) {
     out.push('', `## ${room}`);
     for (const m of ms) {
       const s = sessions.get(m.id), a = agents[m.dirName] ?? {};
-      out.push('', `- **${m.dirName}**: id \`${m.id}\`, ${STATE[a.state] ?? 'idle'}${a.where === 'on the cluster (SSH)' ? ', runs on the cluster (SSH)' : ''}, last active ${ago(a.lastActivityAt ?? s?.lastActivityAt, now)}`);
+      const app = m.canMessage === false ? `, a ${m.app ?? 'ChatGPT'} thread (cannot take messages)` : '';
+      out.push('', `- **${m.dirName}**: id \`${m.id}\`${app}, ${STATE[a.state] ?? 'idle'}${a.where === 'on the cluster (SSH)' ? ', runs on the cluster (SSH)' : ''}, last active ${ago(a.lastActivityAt ?? s?.lastActivityAt, now)}`);
       if (s?.title && s.title !== m.dirName) out.push(`  - title: ${one(s.title)}`);
       if (s?.cwd) out.push(`  - folder: \`${s.cwd}\``);
       if (a.state === 'working' && a.summary) out.push(`  - now: ${one(a.summary)}`);

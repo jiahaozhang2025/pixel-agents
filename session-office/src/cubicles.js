@@ -1,8 +1,8 @@
 // The cubicles, drawn here as pixel art (like props.js, which writes them): a desk against the block's outer
-// partition with a shelf of odds and ends on it, its monitor (dark, or lit while its session works), a grey office chair, the cork
-// partitions with wood trim between cubicles (some with photos pinned to them or a lab coat hung on them), and the
-// filing cabinets at the end of the aisle with board games or bottles on top. Each is drawn for a cubicle on the
-// left wall (facing right, into the aisle); the right wall's are mirror images.
+// partition with a shelf of odds and ends on it, its monitor (dark, or lit while its session works), a desk lamp, a
+// grey office chair, the cork partitions with wood trim between cubicles (a few with photos pinned to them, one with
+// dolls sitting on its top rail, some with a lab coat hung on them), a bunny plush for a desk, and the filing cabinets at the end of the aisle with board games or bottles on top. Each is
+// drawn for a cubicle on the left wall (facing right, into the aisle); the right wall's are mirror images.
 
 /** A sprite as rectangles: [x, y, w, h, palette letter], later ones on top. */
 export function paint(w, h, ops) {
@@ -40,7 +40,7 @@ const DESK = [
 const CLUTTER = {
   A: [[8, 18, 8, 6, 'W'], [9, 19, 6, 1, 'G'], [9, 21, 5, 1, 'G'], [25, 21, 3, 3, 'w'], [26, 22, 1, 1, 'n']],
   B: [[7, 17, 6, 6, 't'], [8, 15, 2, 2, 't'], [11, 15, 2, 2, 't'], [9, 18, 1, 1, 'k'], [11, 18, 1, 1, 'k'],
-    [9, 20, 3, 2, 'i'], [15, 20, 5, 4, 'R'], [15, 20, 5, 1, 'r'], [25, 4, 3, 3, 'w']],
+    [9, 20, 3, 2, 'i'], [15, 20, 5, 4, 'R'], [15, 20, 5, 1, 'r'], [25, 20, 3, 3, 'w'], [26, 21, 1, 1, 'n']],
   C: [[8, 19, 9, 5, 'b'], [8, 19, 9, 1, 'B'], [9, 21, 7, 1, 'W'], [24, 20, 4, 4, 'n'], [24, 18, 4, 2, 'L'], [25, 17, 2, 1, 'm']],
 };
 const deskRows = (k) => paint(32, 32, [...DESK, ...CLUTTER[k]]);
@@ -51,6 +51,17 @@ const monitor = (on) => paint(16, 32, [
   [6, 3, 5, 13, 'k'], [6, 2, 6, 1, 'g'], [7, 4, 3, 11, 'K'],
   [10, 3, 3, 13, on ? 'c' : 'K'], [11, 4, 1, 4, on ? 'h' : 'g'], [10, 3, 3, 1, 'g'],
   ...(on ? [[13, 5, 1, 9, 'h'], [10, 9, 2, 1, 'B'], [10, 11, 2, 1, 'B']] : []),
+]);
+
+// the desk lamp: a small banker's lamp in the desk's back corner by the chair (its own tile, the desk's inner half): a
+// green glass shade with a brass rim, a brass stem and foot. The office lights it after dusk at a desk someone sits at
+// (its light and the glow under the shade are drawn by the office's own build, daylight.ts).
+const LAMP = paint(16, 16, [
+  [8, 11, 6, 1, 'z'],
+  [8, 9, 5, 2, 'X'], [9, 9, 3, 1, '8'],
+  [10, 5, 1, 4, '8'],
+  [8, 1, 5, 1, 'l'], [7, 2, 7, 2, '9'], [8, 2, 3, 1, 'm'], [12, 2, 2, 2, 'l'],
+  [7, 4, 7, 1, '8'], [13, 4, 1, 1, 'X'],
 ]);
 
 // the office chair, its back away from the desk
@@ -76,7 +87,29 @@ const PANEL_EXTRA = {
   coat: [[36, 11, 2, 2, 'G'], [33, 12, 9, 3, 'J'], [33, 15, 9, 15, 'j'], [32, 15, 2, 10, 'j'], [41, 15, 2, 10, 'j'],
     [37, 15, 1, 14, 'v'], [35, 13, 5, 2, 'W'], [34, 20, 2, 2, 'J']],
 };
+// dolls sitting on the top rail, their legs hanging over the cork: a teddy bear and a chick (over the desk once the
+// partition is mirrored for a cubicle on the right), with photos pinned below them
+const BEAR = (x) => [
+  [x + 1, 0, 2, 1, 'N'], [x + 6, 0, 2, 1, 'N'], [x + 1, 1, 7, 4, 't'], [x + 1, 1, 1, 1, 'N'], [x + 7, 1, 1, 1, 'N'],
+  [x + 2, 3, 1, 1, 'k'], [x + 6, 3, 1, 1, 'k'], [x + 3, 4, 3, 1, 'i'], [x + 4, 4, 1, 1, 'n'],
+  [x + 2, 5, 5, 1, 't'], [x, 6, 9, 2, 't'], [x + 1, 8, 7, 1, 't'], [x + 3, 6, 3, 3, 'i'], [x + 2, 7, 5, 1, 'i'],
+  [x + 1, 9, 2, 2, 't'], [x + 6, 9, 2, 2, 't'], [x + 1, 11, 2, 1, 'i'], [x + 6, 11, 2, 1, 'i'],
+];
+const CHICK = (x) => [
+  [x + 1, 3, 3, 1, 'y'], [x, 4, 4, 5, 'y'], [x + 4, 5, 1, 4, 'y'], [x + 2, 5, 1, 1, 'k'], [x + 4, 4, 1, 1, 'o'],
+  [x + 1, 6, 2, 2, 'Y'], [x + 1, 9, 1, 2, 'o'], [x + 3, 9, 1, 2, 'o'],
+];
+PANEL_EXTRA.dolls = [...PANEL_EXTRA.photos, ...BEAR(12), ...CHICK(23)];
 const panelRows = (k) => paint(48, 32, [...PANEL, ...speckles(2, 11, 44, 16, 'q', 7), ...PANEL_EXTRA[k]]);
+
+// a pink bunny plush sitting on a desk (its own piece, standing on the desk's lower half): long ears, a cream tummy and
+// feet
+const BUNNY = paint(16, 32, [
+  [7, 25, 9, 1, 'z'],
+  [8, 12, 1, 4, 'a'], [12, 12, 1, 4, 'a'], [7, 13, 1, 3, 'a'], [11, 13, 1, 3, 'a'], [8, 13, 1, 2, 'Q'], [12, 13, 1, 2, 'Q'],
+  [7, 16, 7, 4, 'a'], [6, 17, 9, 2, 'a'], [8, 17, 1, 1, 'k'], [12, 17, 1, 1, 'k'], [10, 18, 1, 1, 'Q'],
+  [7, 20, 7, 4, 'a'], [6, 21, 9, 2, 'a'], [8, 20, 5, 4, 'i'], [7, 24, 2, 1, 'i'], [12, 24, 2, 1, 'i'],
+]);
 
 // a partition's return: a short length of partition along the aisle beside the chair, from the partition's top (or the
 // block's foot against the outer wall) up to the chair, so that the cubicle is wrapped round on three sides; seen
@@ -108,9 +141,12 @@ export const CUBICLE_SPRITES = {
   SO_MONITOR_L_ON: { name: 'Monitor', category: 'electronics', foot: [1, 2], bg: 1, surface: true, member: true, rows: monitor(true) },
   SO_MONITOR_R_OFF: { name: 'Monitor', category: 'electronics', foot: [1, 2], bg: 1, surface: true, member: true, rows: mirror(monitor(false)) },
   SO_MONITOR_R_ON: { name: 'Monitor', category: 'electronics', foot: [1, 2], bg: 1, surface: true, member: true, rows: mirror(monitor(true)) },
+  SO_DESK_LAMP: { name: 'Desk lamp', category: 'decor', foot: [1, 1], bg: 0, surface: true, rows: LAMP },
+  SO_DESK_LAMP_R: { name: 'Desk lamp', category: 'decor', foot: [1, 1], bg: 0, surface: true, rows: mirror(LAMP) },
   SO_CHAIR_L: { name: 'Office chair', category: 'chairs', foot: [1, 1], bg: 0, rows: CHAIR },
   SO_CHAIR_R: { name: 'Office chair', category: 'chairs', foot: [1, 1], bg: 0, rows: mirror(CHAIR) },
-  ...Object.fromEntries(['plain', 'photos', 'coat'].flatMap((k) => [
+  SO_DOLL_BUNNY: { name: 'Bunny plush', category: 'decor', foot: [1, 2], bg: 1, surface: true, rows: BUNNY },
+  ...Object.fromEntries(['plain', 'photos', 'dolls', 'coat'].flatMap((k) => [
     [`SO_PARTITION_${k.toUpperCase()}`, { name: 'Partition', category: 'misc', foot: [3, 2], bg: 1, rows: panelRows(k) }],
     [`SO_PARTITION_${k.toUpperCase()}_R`, { name: 'Partition', category: 'misc', foot: [3, 2], bg: 1, rows: mirror(panelRows(k)) }],
   ])),

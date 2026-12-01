@@ -1,26 +1,91 @@
-// The sessions of a Claude desktop app, read from its session records, and the transcript of each.
-// Read-only: nothing here opens a file for writing. Only the session records (claude-code-sessions/**/local_*.json)
-// and the transcripts (projects/*/*.jsonl) are read, never the app's other files (some of them hold sign-in tokens).
+// The agent apps whose sessions the office can show, and how each is read: the Claude desktop app (its session
+// records and transcripts, below) and the Codex desktop app, Codex in the ChatGPT desktop app (codex.js). Each app is
+// an adapter (APPS): its sources on this machine, their sessions, a session's log, and that log turned into the
+// transcript format the rest of session-office reads (Claude Code's). Another app is one more adapter.
+//
+// Read-only: nothing here opens a file for writing. Of the Claude desktop app only the session records
+// (claude-code-sessions/**/local_*.json) and the transcripts (projects/*/*.jsonl) are read, never its other files
+// (some of them hold sign-in tokens).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { codexToClaude, codexTranscriptOf, detectCodexSources, readCodexSessions } from './codex.js';
 import { DEMO, DEMO_DIR } from './paths.js';
 
 const exists = (p) => { try { fs.accessSync(p); return true; } catch { return false; } };
 
-/** The desktop apps on this machine: the main one, and each profile of tandem-claude-desktop (the demo: its own). */
+/**
+ * Every app's sources on this machine: the Claude desktop app (the main one, and each profile of
+ * tandem-claude-desktop), then Codex (codex.js). The demo has its own: one of each, with example sessions.
+ */
 export function detectSources() {
   if (DEMO) {
     return [{
-      id: 'demo', label: 'Demo (example sessions)',
+      id: 'demo', kind: 'claude', app: 'Claude', label: 'Claude (demo)',
       sessionsDir: path.join(DEMO_DIR, 'claude-code-sessions'), projectsDir: path.join(DEMO_DIR, 'projects'),
-    }];
+    }, { id: 'demo-codex', kind: 'codex', app: 'ChatGPT', label: 'ChatGPT (demo)', home: path.join(DEMO_DIR, 'codex') }];
   }
+  return [...detectClaudeSources(), ...detectCodexSources()];
+}
+
+/**
+ * What each app gives the office. name: what the office calls it; sessions(src): its sessions, most recently active
+ * first, each shaped like toSession's; index(src): what transcript() needs to find logs (or null); transcript(s,
+ * index): a session's log { id, path } (null when it has none on this PC); toClaude(text): complete lines of that log
+ * as Claude Code transcript lines (null: it is one already); canMessage: whether its sessions can be sent a message
+ * (only the Claude desktop app's can: the hand-overs go through its messaging between sessions); openUrl(id, src): the
+ * link that opens the session in its app, or null. Windows hands claude:// and codex:// links to the app installed for
+ * them, which is the main account's: another account's sessions (tandem profiles) have no link.
+ */
+export const APPS = {
+  claude: {
+    name: 'Claude', canMessage: true, toClaude: null,
+    // the app's own "Continue Claude Code session" link, for a session by its local_ id (the app checks this pattern)
+    openUrl: (id, src) => (src.id === 'main' && /^local_[A-Za-z0-9-]{1,64}$/.test(id) ? `claude://code/continue?session=${id}` : null),
+    sessions: (src) => readSessions(src),
+    index: (src) => indexTranscripts(src.projectsDir),
+    transcript: (s, index) => transcriptOf(s, index),
+  },
+  codex: {
+    name: 'ChatGPT', canMessage: false, toClaude: codexToClaude,
+    // the ChatGPT app (its Codex part) opens a thread by its id
+    openUrl: (id, src) => (src.id === 'codex:main' && /^[0-9a-f-]{36}$/i.test(id) ? `codex://threads/${id}` : null),
+    sessions: (src) => readCodexSessions(src),
+    index: () => null,
+    transcript: (s) => codexTranscriptOf(s),
+  },
+};
+
+/** The adapter of a source (its kind; a source from before there were kinds is the Claude desktop app's). */
+export const appOf = (src) => APPS[src?.kind ?? 'claude'] ?? APPS.claude;
+/** The log translation of a member's kind (null: its log is Claude Code's format already). */
+export const toClaudeOf = (kind) => APPS[kind ?? 'claude']?.toClaude ?? null;
+
+/**
+ * Every session of the given sources, by id (ids differ across apps). One conversation can be in two accounts' apps
+ * under the same id (tandem-claude-desktop copies its record to the account that takes it over; the other keeps a
+ * stale copy): then the copy that was active last, unless `pinned` ([{ id, sourceId }], the office's members) says
+ * which source a session is followed from.
+ */
+export function sessionsById(sources, pinned = []) {
+  const pin = new Map(pinned.map((m) => [m.id, m.sourceId]));
+  const byId = new Map();
+  for (const src of sources) {
+    for (const s of appOf(src).sessions(src)) {
+      const had = byId.get(s.id), want = pin.get(s.id);
+      if (!had || (want ? src.id === want : (s.lastActivityAt ?? 0) > (had.lastActivityAt ?? 0))) byId.set(s.id, s);
+    }
+  }
+  return byId;
+}
+
+/** The Claude desktop apps on this machine: the main one, and each profile of tandem-claude-desktop. */
+function detectClaudeSources() {
   const home = os.homedir();
   const appdata = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
   const out = [];
   const main = {
-    id: 'main', label: 'Claude (main)',
+    id: 'main', kind: 'claude', app: 'Claude', label: 'Claude (main)',
     sessionsDir: path.join(appdata, 'Claude', 'claude-code-sessions'),
     projectsDir: path.join(home, '.claude', 'projects'),
   };
@@ -33,7 +98,7 @@ export function detectSources() {
     let profile;
     try { profile = JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8')); } catch { continue; }
     const src = {
-      id: `tandem:${d.name}`, label: `Claude (${profile.label || d.name})`,
+      id: `tandem:${d.name}`, kind: 'claude', app: 'Claude', label: `Claude (${profile.label || d.name})`,
       sessionsDir: path.join(dir, 'electron', 'claude-code-sessions'),
       projectsDir: path.join(dir, 'claude-code', 'projects'),
     };
@@ -107,6 +172,7 @@ export function readSessions(source) {
     const prev = byId.get(s.id);
     if (!prev || s.lastActivityAt > prev.lastActivityAt) byId.set(s.id, s);
   }
+  for (const [id, s] of byId) byId.set(id, { ...s, app: 'claude', sourceId: source.id });
   return [...byId.values()].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 

@@ -14,8 +14,8 @@ const textOf = (content) =>
   typeof content === 'string' ? content
     : Array.isArray(content) ? content.filter((b) => b?.type === 'text').map((b) => b.text ?? '').join('\n') : '';
 
-/** The condensed text of a transcript's JSONL (its complete lines). */
-export function digestText(jsonl, { max = DIGEST_MAX } = {}) {
+/** The condensed text of a transcript's JSONL (its complete lines). agent: what the assistant's lines are headed. */
+export function digestText(jsonl, { max = DIGEST_MAX, agent = 'Claude' } = {}) {
   const parts = [];
   for (const line of String(jsonl).split('\n')) {
     if (!line.trim()) continue;
@@ -41,7 +41,7 @@ export function digestText(jsonl, { max = DIGEST_MAX } = {}) {
       parts.push(`\n### ${from ? `Message from ${from}` : 'The user'} (${time(r.timestamp)})\n${shorten(text, ASKED_MAX)}`);
     } else if (r.type === 'assistant' && Array.isArray(content)) {
       for (const b of content) {
-        if (b?.type === 'text' && b.text?.trim()) parts.push(`\nClaude: ${shorten(b.text.trim(), SAID_MAX)}`);
+        if (b?.type === 'text' && b.text?.trim()) parts.push(`\n${agent}: ${shorten(b.text.trim(), SAID_MAX)}`);
         else if (b?.type === 'tool_use') parts.push(`- ${shorten(toolLine(b.name, b.input ?? {}), STEP_MAX)}`);
       }
     }
@@ -54,14 +54,20 @@ export function digestText(jsonl, { max = DIGEST_MAX } = {}) {
 // Digests are made again only when their transcript changed: path -> { mtimeMs, size, text }
 const cache = new Map();
 
-/** The condensed conversation of the transcript at `file` ('' when it cannot be read). */
-export function digestOf(file) {
+/**
+ * The condensed conversation of the log at `file` ('' when it cannot be read). translate: for a log in another app's
+ * format, its lines as transcript lines (sources.js toClaudeOf); agent: the app's name for the assistant's lines.
+ */
+export function digestOf(file, { translate = null, agent = 'Claude' } = {}) {
   let st;
   try { st = fs.statSync(file); } catch { return ''; }
   const hit = cache.get(file);
   if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.text;
   let text = '';
-  try { text = digestText(fs.readFileSync(file, 'utf8')); } catch { /* being written: next time */ }
+  try {
+    const raw = fs.readFileSync(file, 'utf8');
+    text = digestText(translate ? translate(raw) : raw, { agent });
+  } catch { /* being written: next time */ }
   cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, text });
   return text;
 }

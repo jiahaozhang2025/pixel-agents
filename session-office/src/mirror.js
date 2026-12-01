@@ -1,6 +1,8 @@
 // A copy of each chosen session's transcript inside the office's own home, in a folder named after the session
 // (Pixel Agents names a character after that folder). Only complete lines are copied, and only new ones after the
-// first tail; the source is opened for reading only, so the session writing it is never disturbed.
+// first tail; the source is opened for reading only, so the session writing it is never disturbed. A log in another
+// app's format (a Codex rollout) is translated as it is copied (the entry's `translate`), so the copy, and the text
+// sync() returns, are always Claude Code transcript lines.
 import fs from 'node:fs';
 import path from 'node:path';
 import { MIRROR_ROOT, ownPath } from './paths.js';
@@ -40,18 +42,19 @@ export class Mirrors {
   destOf(w) { return path.join(this.root, w.dirName, `${w.fileId}.jsonl`); }
 
   /**
-   * Bring the copies in line with `wanted` ([{ key, src, dirName, fileId }]): new ones are seeded from the tail of the
-   * source, kept ones take the lines added since, and the rest are removed. Returns, per key, the text appended now.
+   * Bring the copies in line with `wanted` ([{ key, src, dirName, fileId, translate?, seedBytes? }]): new ones are
+   * seeded from the tail of the source, kept ones take the lines added since, and the rest are removed. Returns, per
+   * key, the text appended now.
    */
   sync(wanted) {
     const added = new Map(), keep = new Set();
-    this.seeded = [];             // keys whose copy was (re)started this time: [{ key, dest, src, start }]
+    this.seeded = [];             // keys whose copy was (re)started this time: [{ key, dest, src, start, translate }]
     for (const w of wanted) {
       keep.add(w.key);
       const dest = this.destOf(w), cur = this.live.get(w.key);
       if (cur && (cur.src !== w.src || cur.dest !== dest)) this.drop(w.key);
       try {
-        if (!this.live.has(w.key)) this.seed(w.key, w.src, dest);
+        if (!this.live.has(w.key)) this.seed(w.key, w.src, dest, w);
         else {
           const text = this.pull(this.live.get(w.key));
           if (text) added.set(w.key, text);
@@ -62,31 +65,33 @@ export class Mirrors {
     return added;
   }
 
-  seed(key, src, dest) {
-    const size = fs.statSync(src).size, start = Math.max(0, size - SEED_BYTES), buf = readRange(src, start, size);
+  seed(key, src, dest, { translate = null, seedBytes = SEED_BYTES } = {}) {
+    const size = fs.statSync(src).size, start = Math.max(0, size - seedBytes), buf = readRange(src, start, size);
     let from = 0;
     if (start > 0) { const nl = buf.indexOf(10); from = nl < 0 ? buf.length : nl + 1; }   // the first line is cut
     const last = buf.lastIndexOf(10), upto = last < from ? from : last + 1;              // the last may be half-written
+    const lines = buf.subarray(from, upto);
     fs.mkdirSync(this.guard(path.dirname(dest)), { recursive: true });
-    fs.writeFileSync(this.guard(dest), buf.subarray(from, upto));
-    this.live.set(key, { src, dest, offset: start + upto });
-    (this.seeded ??= []).push({ key, dest, src, start: start + from });
+    fs.writeFileSync(this.guard(dest), translate ? translate(lines.toString('utf8')) : lines);
+    this.live.set(key, { src, dest, offset: start + upto, translate, seedBytes });
+    (this.seeded ??= []).push({ key, dest, src, start: start + from, translate });
   }
 
   pull(e) {
     const size = fs.statSync(e.src).size;
     if (size < e.offset) {                         // rewritten from the start: copy it again
       const key = [...this.live].find(([, v]) => v === e)?.[0];
-      this.seed(key, e.src, e.dest);
+      this.seed(key, e.src, e.dest, e);
       return '';
     }
     if (size === e.offset) return '';
     const buf = readRange(e.src, e.offset, size), last = buf.lastIndexOf(10);
     if (last < 0) return '';
     const chunk = buf.subarray(0, last + 1);
-    fs.appendFileSync(this.guard(e.dest), chunk);
+    const text = e.translate ? e.translate(chunk.toString('utf8')) : chunk.toString('utf8');
+    if (text) fs.appendFileSync(this.guard(e.dest), text);
     e.offset += chunk.length;
-    return chunk.toString('utf8');
+    return text;
   }
 
   drop(key) {

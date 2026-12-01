@@ -13,6 +13,8 @@ import { ASKS_FILE, DEMO_DIR, SETTINGS_FILE, ownPath } from './paths.js';
 
 const SESSIONS_DIR = path.join(DEMO_DIR, 'claude-code-sessions', 'demo-account');
 const PROJECTS_DIR = path.join(DEMO_DIR, 'projects');
+/** The demo's Codex home (its ChatGPT desktop app): rollouts and the thread names (sources.js reads it as ChatGPT). */
+const CODEX_DIR = path.join(DEMO_DIR, 'codex');
 const STEP_MS = [2500, 5000];          // a working session takes a step this often
 const TURN_MS = [70e3, 150e3];         // and ends its turn after this long
 const IDLE_MS = [40e3, 100e3];         // a session that finished gets its next prompt after this long
@@ -288,6 +290,47 @@ Four papers on the list I couldn't open; they are marked \`TODO\` in the text.`,
     }],
     next: [],
   },
+  // two threads of Codex in the ChatGPT desktop app, in the same rooms (their logs are Codex rollouts: CodexDemo)
+  {
+    key: 'stats', app: 'codex', name: 'Stats review', title: 'Review the A/B test statistics', group: 'data', cwd: '~/demo/pipeline', state: 'working',
+    past: [{
+      prompt: 'Check whether last week\'s checkout A/B test is significant',
+      steps: [T('Bash', { command: 'python stats/ab_test.py --experiment checkout-one-page' }), T('Read', { file_path: 'stats/out/ab_summary.csv' })],
+      reply: `Yes: the one-page checkout converts better, and the difference is real.
+
+| Variant | Visitors | Orders | Conversion |
+|---|---|---|---|
+| Three steps (old) | 18,240 | 1,331 | 7.30% |
+| One page (new) | 18,105 | 1,467 | 8.10% |
+
+The lift is **+0.8 points** (95% CI +0.3 to +1.4, p = 0.004). Mobile gains most (+1.2 points).`,
+    }],
+    current: {
+      prompt: 'Break the result down by country and device',
+      plan: ['Split the orders by country and device', 'Test each segment', 'Correct for many tests'],
+      steps: [T('Bash', { command: 'python stats/segments.py --by country,device' }), T('Read', { file_path: 'stats/out/segments.csv' }),
+        T('Edit', { file_path: 'stats/report.md' }), T('Bash', { command: 'python stats/holm.py stats/out/segments.csv' })],
+    },
+    next: [{
+      reply: `By segment, the new checkout wins on mobile everywhere; on desktop the gains are small and not significant once corrected for testing 12 segments (Holm).
+
+- Mobile: +1.0 to +1.6 points in every country.
+- Desktop: +0.1 to +0.5 points, none significant.
+
+The table is in \`stats/report.md\`.`,
+    }],
+  },
+  {
+    key: 'abstract', app: 'codex', name: 'Abstract', title: 'Tighten the abstract', group: 'paper', cwd: '~/demo/paper', state: 'done',
+    past: [{
+      prompt: 'Cut the abstract to 150 words without losing the main result',
+      steps: [T('Read', { file_path: 'paper/abstract.tex' }), T('Edit', { file_path: 'paper/abstract.tex' }), T('Bash', { command: 'texcount paper/abstract.tex' })],
+      reply: `The abstract is **148 words** now (was 231), in \`paper/abstract.tex\`.
+
+Kept: the problem, the method in one sentence, the main result with its number, and why it matters. Cut: the second example and the list of datasets (they are in the introduction).`,
+    }],
+    next: [],
+  },
 ];
 
 // ---- records and transcripts --------------------------------------------------------------------------------------
@@ -407,7 +450,84 @@ class Demo {
   }
 }
 
-const demos = SESSIONS.map((s) => new Demo(s));
+/**
+ * A demo thread of Codex in the ChatGPT desktop app: the same story, kept as Codex keeps it: a rollout file
+ * (response_item / event_msg records) and a line in its session_index.jsonl, with no session record.
+ */
+class CodexDemo extends Demo {
+  constructor(spec) {
+    super(spec);
+    this.id = uuidOf(`${spec.key} codex thread`);
+    this.file = null;          // named after its first record's time (writeDemo)
+    this.recordFile = null;
+  }
+
+  rolloutAt(at) {
+    const t = new Date(at).toISOString().slice(0, 19).replace(/:/g, '-');
+    this.file = path.join(CODEX_DIR, 'sessions', t.slice(0, 4), t.slice(5, 7), t.slice(8, 10), `rollout-${t}-${this.id}.jsonl`);
+  }
+
+  out(at, type, payload) {
+    if (!this.file) {
+      // a new rollout starts with the thread's metadata: its id, folder and start
+      this.rolloutAt(at);
+      this.lines.push(JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'session_meta', payload: { id: this.id, cwd: this.spec.cwd, timestamp: new Date(at).toISOString(), originator: 'demo' } }));
+    }
+    this.lines.push(JSON.stringify({ timestamp: new Date(at).toISOString(), type, payload }));
+  }
+
+  said(at, text) {
+    this.out(at, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+    this.activity = Math.max(this.activity, at);
+  }
+
+  /** A step as Codex takes it: a short script for its exec tool calling the real tool. */
+  step(at, { name, input }) {
+    const call = `call_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+    const js = name === 'Bash' ? `const r = await tools.exec_command({cmd:${JSON.stringify(input.command ?? '')}}); text(r)`
+      : name === 'Read' ? `text(await tools.exec_command({cmd:${JSON.stringify(`Get-Content ${input.file_path ?? ''}`)}}))`
+        : /^(Edit|Write)$/.test(name) ? `await tools.apply_patch(${JSON.stringify(`*** Begin Patch\n*** Update File: ${input.file_path ?? ''}\n*** End Patch`)})`
+          : 'text("ok")';
+    this.out(at, 'response_item', { type: 'custom_tool_call', call_id: call, name: 'exec', input: js });
+    this.out(at + 900, 'response_item', { type: 'custom_tool_call_output', call_id: call, output: [{ type: 'input_text', text: 'Script completed\nok' }] });
+    this.activity = at + 900;
+  }
+
+  plan(at, items, current) {
+    const call = `call_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+    const plan = items.map((step, i) => ({ step, status: i < current ? 'completed' : i === current ? 'in_progress' : 'pending' }));
+    this.out(at, 'response_item', { type: 'function_call', call_id: call, name: 'update_plan', arguments: JSON.stringify({ plan }) });
+    this.out(at + 300, 'response_item', { type: 'function_call_output', call_id: call, output: 'Plan updated' });
+  }
+
+  begin(at, { prompt }) {
+    this.out(at, 'event_msg', { type: 'task_started', turn_attribution: { turn_trigger: 'composer' } });
+    this.out(at, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] });
+    this.userAt = at;
+    this.activity = at;
+  }
+
+  end(at, reply) {
+    this.said(at, reply);
+    this.out(at + 200, 'event_msg', { type: 'task_complete', last_agent_message: reply });
+    this.edge = at + 200;
+    this.activity = at + 200;
+    this.turns++;
+  }
+
+  flush() {
+    if (!this.file) return;
+    fs.mkdirSync(ownPath(path.dirname(this.file)), { recursive: true });
+    if (this.lines.length) fs.appendFileSync(ownPath(this.file), `${this.lines.join('\n')}\n`);
+    this.lines = [];
+    // the app's thread names, one line a thread (written whole: the demo's threads only)
+    const index = demos.filter((d) => d instanceof CodexDemo).map((d) =>
+      JSON.stringify({ id: d.id, thread_name: d.spec.title, updated_at: new Date(d.activity || Date.now()).toISOString() }));
+    fs.writeFileSync(ownPath(path.join(CODEX_DIR, 'session_index.jsonl')), `${index.join('\n')}\n`);
+  }
+}
+
+const demos = SESSIONS.map((s) => (s.app === 'codex' ? new CodexDemo(s) : new Demo(s)));
 const byKey = new Map(demos.map((d) => [d.spec.key, d]));
 const byName = new Map(demos.map((d) => [d.spec.name, d]));
 
@@ -447,8 +567,8 @@ export function writeDemo(now = Date.now()) {
   });
   // the selection: the staff, then the rooms in order
   const selection = {
-    sourceId: 'demo', groups: GROUPS,
-    members: demos.map((d) => ({ id: d.id, name: d.spec.name, groupKey: d.spec.group })),
+    groups: GROUPS,
+    members: demos.map((d) => ({ id: d.id, sourceId: d instanceof CodexDemo ? 'demo-codex' : 'demo', name: d.spec.name, groupKey: d.spec.group })),
   };
   let settings = {};
   try { settings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { /* first run */ }
@@ -514,6 +634,7 @@ export function startDemo() {
 // ---- questions typed in the demo office ---------------------------------------------------------------------------
 
 const firstPara = (text) => String(text ?? '').split(/\n\s*\n/)[0].trim();
+const firstSentence = (text) => firstPara(text).split(/(?<=[.!?])\s/)[0].replace(/:$/, '.');
 const latestReply = (d) => {
   const turns = [...d.spec.past];
   return turns[turns.length - 1]?.reply ?? '';
@@ -556,5 +677,5 @@ export async function demoRun({ prompt, tools }) {
     if (n > score) { best = d; score = n; }
   }
   if (!best) return { ok: true, text: `I couldn't tell who works on that. In the office: ${demos.filter((d) => !d.spec.group.startsWith('__')).map((d) => d.spec.name).join(', ')}.` };
-  return { ok: true, text: `That is ${best.spec.name}'s work (${best.spec.title}). ${firstPara(latestReply(best))}\nHAND OVER TO: ${best.spec.name}` };
+  return { ok: true, text: `That's ${best.spec.name} (${best.spec.title}): ${firstSentence(latestReply(best))}\nHAND OVER TO: ${best.spec.name}` };
 }
